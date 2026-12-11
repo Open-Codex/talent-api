@@ -13,6 +13,7 @@ import { CreateProjectDto } from './dto/create-project.dto';
 import { UpdateProjectDto } from './dto/update-project.dto';
 import { JwtAuthGuard } from 'src/common/guards/jwt-auth.guard';
 import { CurrentUser } from 'src/common/decorators/current-user.decorator';
+import type { AuthenticatedUser } from 'src/common/interfaces/authenticated-user.interface';
 import {
 	ApiTags,
 	ApiBearerAuth,
@@ -29,13 +30,16 @@ export class ProjectController {
 
 	@Post()
 	@ApiOperation({ summary: 'Create Project' })
-	create(@CurrentUser() user: any, @Body() dto: CreateProjectDto) {
+	create(
+		@CurrentUser() user: AuthenticatedUser,
+		@Body() dto: CreateProjectDto,
+	) {
 		return this.projectService.createProject(user.userId, dto);
 	}
 
 	@Get('me')
 	@ApiOperation({ summary: 'Get my projects' })
-	findMyProjects(@CurrentUser() user: any) {
+	findMyProjects(@CurrentUser() user: AuthenticatedUser) {
 		return this.projectService.findMyProjects(user.userId);
 	}
 
@@ -50,7 +54,7 @@ export class ProjectController {
 	@Patch(':id')
 	@ApiOperation({ summary: 'Update Project' })
 	update(
-		@CurrentUser() user: any,
+		@CurrentUser() user: AuthenticatedUser,
 		@Param('id') id: string,
 		@Body() dto: UpdateProjectDto,
 	) {
@@ -59,7 +63,7 @@ export class ProjectController {
 
 	@Delete(':id')
 	@ApiOperation({ summary: 'Delete Project' })
-	remove(@CurrentUser() user: any, @Param('id') id: string) {
+	remove(@CurrentUser() user: AuthenticatedUser, @Param('id') id: string) {
 		return this.projectService.removeProject(user.userId, id);
 	}
 }

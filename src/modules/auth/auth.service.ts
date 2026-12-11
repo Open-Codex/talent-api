@@ -8,6 +8,8 @@ import { JwtService } from '@nestjs/jwt';
 import * as bcrypt from 'bcrypt';
 import { RegisterDto } from './dto/register.dto';
 import { LoginDto } from './dto/login.dto';
+import type { UserRole } from '@prisma/client';
+import type { JwtPayload } from './interfaces/jwt-payload.interface';
 
 @Injectable()
 export class AuthService {
@@ -69,8 +71,8 @@ export class AuthService {
 		return this.generateToken(user.id, user.email, user.systemRole);
 	}
 
-	private generateToken(userId: string, email: string, systemRole: string) {
-		const payload = { sub: userId, email, systemRole };
+	private generateToken(userId: string, email: string, systemRole: UserRole) {
+		const payload: JwtPayload = { sub: userId, email, systemRole };
 
 		return {
 			access_token: this.jwtService.sign(payload),
