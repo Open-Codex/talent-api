@@ -68,11 +68,42 @@ pnpm start:dev
 - API base: `http://localhost:5000/api/v1`
 - Swagger UI: `http://localhost:5000/api/docs`
 
-### Migration warning
+### Migration notes
 
-The committed migration chain is **incomplete**: `20260324042202_init` does not create the `Cv` table, while `20260924051721_convert_to_uuidv7` alters it. `prisma migrate deploy` from an empty database fails until this is fixed (tracked as R-D01 in `../ROADMAP.md`).
+`prisma migrate deploy` works from an empty database: the committed history is a baseline (`0_init`) plus `20261211130000_drop_uuidv7_defaults`.
 
-Do **not** use `prisma db push` against shared or production data. That is how the current drift appeared. For an existing database, baseline the migrations before adding new ones.
+Do **not** use `prisma db push` against shared or production data. That is how the drift appeared. For an existing database, baseline the migrations before adding new ones.
+
+## Seed data and test database
+
+`pnpm db:seed` is idempotent and inserts:
+
+- an `ADMIN` developer built from `SEED_ADMIN_EMAIL` and `SEED_ADMIN_PASSWORD`;
+- the base skills catalogue;
+- a test developer (`developer@opencodex.test`, username `seed-developer`) with skills and projects.
+
+Both seeded accounts authenticate with the `SEED_ADMIN_PASSWORD` value. Set `SEED_ADMIN_EMAIL` and `SEED_ADMIN_PASSWORD` in `.env` (or export them) before running the seed; without them it fails fast. The script refuses to run when `NODE_ENV=production` and never runs automatically.
+
+`TEST_DATABASE_URL` is only a place to keep the test branch connection string: the Prisma and seed commands read `DATABASE_URL`, so pass it explicitly when targeting the test database (for example `DATABASE_URL="$TEST_DATABASE_URL" pnpm db:seed`).
+
+Use a database that is not the `dev` branch or production. Two options:
+
+**Docker (PostgreSQL 18):**
+
+```bash
+docker run -d --name opencodex-test-db \
+  -e POSTGRES_USER=opencodex \
+  -e POSTGRES_PASSWORD=opencodex \
+  -e POSTGRES_DB=opencodex_test \
+  -p 55432:5432 postgres:18-alpine
+
+export DATABASE_URL="postgresql://opencodex:opencodex@localhost:55432/opencodex_test"
+pnpm prisma:deploy
+pnpm db:seed # requires SEED_ADMIN_EMAIL/SEED_ADMIN_PASSWORD in .env
+pnpm db:seed # the second run must not duplicate data
+```
+
+**Neon branch:** create a branch that is not `dev` or production (the `testing` branch is reserved for this), run the commands with `DATABASE_URL` set to that branch (for example from `TEST_DATABASE_URL`), then `pnpm prisma:deploy && pnpm db:seed`.
 
 ## Scripts
 
@@ -85,8 +116,9 @@ Do **not** use `prisma db push` against shared or production data. That is how t
 | `pnpm format` | Prettier |
 | `pnpm test` | Jest unit specs (partly non-functional, see below) |
 | `pnpm test:e2e` | E2E suite (only `GET /` today) |
+| `pnpm db:seed` | Idempotent seed for test and development databases |
 
-Prisma CLI commands are not wrapped in scripts yet; run them with `pnpm exec prisma <command>`.
+Database scripts: `pnpm prisma:generate`, `pnpm prisma:migrate`, `pnpm prisma:deploy` and `pnpm db:seed`.
 
 ## API surface
 
