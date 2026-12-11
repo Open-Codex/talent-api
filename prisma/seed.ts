@@ -88,12 +88,31 @@ function requireEnv(name: string): string {
 	return value;
 }
 
+async function assertAccountIsSeedOwned(
+	prisma: PrismaClient,
+	email: string,
+	username: string,
+): Promise<void> {
+	const existing = await prisma.developer.findUnique({
+		where: { email },
+		select: { username: true },
+	});
+
+	if (existing && existing.username !== username) {
+		throw new Error(
+			`Refusing to overwrite ${email}: it belongs to an account with a different username.`,
+		);
+	}
+}
+
 async function seedAdmin(prisma: PrismaClient): Promise<void> {
 	const email = requireEnv(SEED_ADMIN_EMAIL);
 	const passwordHash = await bcrypt.hash(
 		requireEnv(SEED_ADMIN_PASSWORD),
 		BCRYPT_ROUNDS,
 	);
+
+	await assertAccountIsSeedOwned(prisma, email, 'seed-admin');
 
 	await prisma.developer.upsert({
 		where: { email },
@@ -122,6 +141,12 @@ async function seedDeveloper(prisma: PrismaClient) {
 	const passwordHash = await bcrypt.hash(
 		requireEnv(SEED_ADMIN_PASSWORD),
 		BCRYPT_ROUNDS,
+	);
+
+	await assertAccountIsSeedOwned(
+		prisma,
+		TEST_DEVELOPER_EMAIL,
+		TEST_DEVELOPER_USERNAME,
 	);
 
 	return prisma.developer.upsert({
