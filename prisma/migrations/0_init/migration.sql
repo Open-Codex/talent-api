@@ -1,3 +1,6 @@
+-- CreateSchema
+CREATE SCHEMA IF NOT EXISTS "public";
+
 -- CreateEnum
 CREATE TYPE "Seniority" AS ENUM ('JUNIOR', 'MID', 'SENIOR', 'STAFF', 'LEAD', 'PRINCIPAL');
 
@@ -15,7 +18,7 @@ CREATE TYPE "UserRole" AS ENUM ('USER', 'ADMIN');
 
 -- CreateTable
 CREATE TABLE "Developer" (
-    "id" TEXT NOT NULL,
+    "id" UUID NOT NULL,
     "email" TEXT NOT NULL,
     "passwordHash" TEXT NOT NULL,
     "name" TEXT NOT NULL,
@@ -44,7 +47,7 @@ CREATE TABLE "Developer" (
 
 -- CreateTable
 CREATE TABLE "Skill" (
-    "id" TEXT NOT NULL,
+    "id" UUID NOT NULL,
     "name" TEXT NOT NULL,
     "category" "SkillCategory" NOT NULL,
 
@@ -53,16 +56,16 @@ CREATE TABLE "Skill" (
 
 -- CreateTable
 CREATE TABLE "DeveloperSkill" (
-    "developerId" TEXT NOT NULL,
-    "skillId" TEXT NOT NULL,
+    "developerId" UUID NOT NULL,
+    "skillId" UUID NOT NULL,
 
     CONSTRAINT "DeveloperSkill_pkey" PRIMARY KEY ("developerId","skillId")
 );
 
 -- CreateTable
 CREATE TABLE "Project" (
-    "id" TEXT NOT NULL,
-    "developerId" TEXT NOT NULL,
+    "id" UUID NOT NULL,
+    "developerId" UUID NOT NULL,
     "title" TEXT NOT NULL,
     "description" TEXT NOT NULL,
     "repoUrl" TEXT,
@@ -71,6 +74,19 @@ CREATE TABLE "Project" (
     "updatedAt" TIMESTAMP(3) NOT NULL,
 
     CONSTRAINT "Project_pkey" PRIMARY KEY ("id")
+);
+
+-- CreateTable
+CREATE TABLE "Cv" (
+    "id" UUID NOT NULL,
+    "developerId" UUID NOT NULL,
+    "title" TEXT NOT NULL,
+    "content" TEXT NOT NULL,
+    "isDefault" BOOLEAN NOT NULL DEFAULT false,
+    "createdAt" TIMESTAMP(3) NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    "updatedAt" TIMESTAMP(3) NOT NULL,
+
+    CONSTRAINT "Cv_pkey" PRIMARY KEY ("id")
 );
 
 -- CreateIndex
@@ -89,6 +105,9 @@ CREATE INDEX "Developer_seniority_idx" ON "Developer"("seniority");
 CREATE INDEX "Developer_status_idx" ON "Developer"("status");
 
 -- CreateIndex
+CREATE INDEX "Developer_role_idx" ON "Developer"("role");
+
+-- CreateIndex
 CREATE INDEX "Developer_createdAt_idx" ON "Developer"("createdAt");
 
 -- CreateIndex
@@ -105,3 +124,7 @@ ALTER TABLE "DeveloperSkill" ADD CONSTRAINT "DeveloperSkill_skillId_fkey" FOREIG
 
 -- AddForeignKey
 ALTER TABLE "Project" ADD CONSTRAINT "Project_developerId_fkey" FOREIGN KEY ("developerId") REFERENCES "Developer"("id") ON DELETE CASCADE ON UPDATE CASCADE;
+
+-- AddForeignKey
+ALTER TABLE "Cv" ADD CONSTRAINT "Cv_developerId_fkey" FOREIGN KEY ("developerId") REFERENCES "Developer"("id") ON DELETE CASCADE ON UPDATE CASCADE;
+
