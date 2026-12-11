@@ -24,11 +24,12 @@ pnpm test:e2e
 pnpm prisma:generate
 pnpm prisma:migrate
 pnpm prisma:deploy
+pnpm db:seed
 ```
 
 `pnpm start:prod` runs `node dist/main.js` (ROADMAP Step 2); run `pnpm build` first.
 
-There is no `db:seed` script yet (ROADMAP R-D03). Use the `prisma:*` aliases above; `pnpm exec prisma ...` also works.
+`pnpm db:seed` (ROADMAP Step 7) is idempotent, refuses to run with `NODE_ENV=production`, and needs `SEED_ADMIN_EMAIL`/`SEED_ADMIN_PASSWORD`. Seed the test database only, never dev or production.
 
 ## Structure
 
@@ -83,7 +84,9 @@ Known schema problems:
 
 ## Testing reality
 
-Observed with `npx jest --runInBand` on 2026-12-10: **8 of 10 suites fail, 2 pass (2 tests)**. The failures are module resolution — services import `src/prisma/prisma.service` while Jest uses `rootDir: src` — not assertion failures. The passing tests only prove `AppController`/`AppService` are defined.
+Updated 2026-12-11 (ROADMAP Step 8): `moduleNameMapper` in `package.json` and `test/jest-e2e.json` maps `src/*` for Jest, so all 10 suites now load. **10 suites still fail, 2 pass (2 tests)**: the default Nest scaffolds instantiate services and controllers without their dependencies, so Nest cannot resolve `PrismaService`/`JwtService`/etc. Those are placeholders replaced with real tests in ROADMAP Steps 9–10; `pnpm test` is not green yet.
+
+- `src/app.controller.spec.ts` and `src/prisma/prisma.service.spec.ts` are the only passing suites; they only prove the classes are defined.
 
 - The e2e suite tests `GET /` only, without the global prefix or DB mocks.
 - Do not report “all tests pass” as proof of behavior. When you change a critical path, add or fix a real test and run it explicitly.
