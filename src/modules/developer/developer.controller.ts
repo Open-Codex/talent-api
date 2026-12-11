@@ -12,6 +12,7 @@ import { Query } from '@nestjs/common';
 import { QueryDeveloperDto } from './dto/query-developers.dto';
 import { JwtAuthGuard } from 'src/common/guards/jwt-auth.guard';
 import { CurrentUser } from 'src/common/decorators/current-user.decorator';
+import type { AuthenticatedUser } from 'src/common/interfaces/authenticated-user.interface';
 import { UpdateDeveloperDto } from './dto/update-developer.dto';
 
 @ApiTags('Developer')
@@ -47,7 +48,10 @@ export class DeveloperController {
 	@ApiBearerAuth()
 	@ApiOperation({ summary: 'Update current Developer profile' })
 	@Serialize(DeveloperEntity)
-	updateProfile(@CurrentUser() user: any, @Body() dto: UpdateDeveloperDto) {
+	updateProfile(
+		@CurrentUser() user: AuthenticatedUser,
+		@Body() dto: UpdateDeveloperDto,
+	) {
 		return this.developerService.updateProfile(user.userId, dto);
 	}
 }

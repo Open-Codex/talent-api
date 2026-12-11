@@ -1,6 +1,8 @@
 import { Injectable } from '@nestjs/common';
 import { PassportStrategy } from '@nestjs/passport';
 import { ExtractJwt, Strategy } from 'passport-jwt';
+import type { AuthenticatedUser } from 'src/common/interfaces/authenticated-user.interface';
+import type { JwtPayload } from 'src/modules/auth/interfaces/jwt-payload.interface';
 
 @Injectable()
 export class JwtStrategy extends PassportStrategy(Strategy) {
@@ -11,7 +13,7 @@ export class JwtStrategy extends PassportStrategy(Strategy) {
 		});
 	}
 
-	async validate(payload: any) {
+	validate(payload: JwtPayload): AuthenticatedUser {
 		return {
 			userId: payload.sub,
 			email: payload.email,

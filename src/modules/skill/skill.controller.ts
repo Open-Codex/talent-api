@@ -4,6 +4,8 @@ import { CreateSkillDto } from './dto/create-skill.dto';
 import { AssignSkillsDto } from './dto/assign-skills.dto';
 import { JwtAuthGuard } from 'src/common/guards/jwt-auth.guard';
 import { CurrentUser } from 'src/common/decorators/current-user.decorator';
+import type { AuthenticatedUser } from 'src/common/interfaces/authenticated-user.interface';
+import { UserRole } from '@prisma/client';
 import { ApiTags, ApiOperation, ApiBearerAuth } from '@nestjs/swagger';
 import { RolesGuard } from 'src/common/guards/roles.guard';
 import { Roles } from 'src/common/decorators/roles.decorator';
@@ -15,7 +17,7 @@ export class SkillController {
 
 	@Post()
 	@UseGuards(JwtAuthGuard, RolesGuard)
-	@Roles('ADMIN')
+	@Roles(UserRole.ADMIN)
 	@ApiBearerAuth()
 	@ApiOperation({ summary: 'Create a Skill' })
 	create(@Body() dto: CreateSkillDto) {
@@ -32,7 +34,10 @@ export class SkillController {
 	@UseGuards(JwtAuthGuard)
 	@ApiBearerAuth()
 	@ApiOperation({ summary: 'Assign Skills to current Developer' })
-	assignSkills(@CurrentUser() user: any, @Body() dto: AssignSkillsDto) {
+	assignSkills(
+		@CurrentUser() user: AuthenticatedUser,
+		@Body() dto: AssignSkillsDto,
+	) {
 		return this.skillService.assignSkillsToDeveloper(user.userId, dto.skills);
 	}
 }
