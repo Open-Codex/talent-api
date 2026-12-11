@@ -94,5 +94,5 @@ Observed with `npx jest --runInBand` on 2026-12-10: **8 of 10 suites fail, 2 pas
 
 - Keep the module boundary: a change to developer data belongs in `developer`, not in `skill` or `project`.
 - Do not add dependencies while two lockfiles are tracked (see root `AGENTS.md`); ROADMAP R-T01 decides the package manager.
-- Local `dev` is behind `origin/dev` by one merge commit; sync before branching.
+- Fetch and fast-forward `dev` before branching from it (`git fetch origin && git merge --ff-only origin/dev`).
 - Verification for this repo: `pnpm build`, the focused test(s) you added or touched, and a manual request against the endpoint when behavior is user-visible. Report exact commands and observed results.
