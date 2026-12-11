@@ -16,20 +16,19 @@ NestJS 11 + Prisma 7 REST API for OpenCodex Talent Hub. Root workspace context: 
 ```bash
 pnpm start:dev      # watch mode, http://localhost:5000/api/v1
 pnpm build
-pnpm lint           # eslint --fix
+pnpm start:prod     # node dist/main.js; run pnpm build first
+pnpm typecheck
+pnpm lint           # check only; pnpm lint:fix applies fixes
 pnpm test
 pnpm test:e2e
+pnpm prisma:generate
+pnpm prisma:migrate
+pnpm prisma:deploy
 ```
 
-`pnpm start:prod` is **broken** (`node dist/main`, build emits `dist/src/main.js`). Use `pnpm start:dev` or `node dist/src/main.js` for production checks until ROADMAP R-T05 lands.
+`pnpm start:prod` runs `node dist/main.js` (ROADMAP Step 2); run `pnpm build` first.
 
-There is no `prisma generate`, `migrate` or `seed` script yet. Run the CLI directly:
-
-```bash
-pnpm exec prisma generate
-pnpm exec prisma migrate dev
-pnpm exec prisma migrate deploy
-```
+There is no `db:seed` script yet (ROADMAP R-D03). Use the `prisma:*` aliases above; `pnpm exec prisma ...` also works.
 
 ## Structure
 
@@ -62,8 +61,8 @@ Empty files that are placeholders, not features: `src/config/configuration.ts`, 
 ## Prisma workflow (read before touching the schema)
 
 1. Edit `prisma/schema.prisma`.
-2. `pnpm exec prisma generate`.
-3. Create a migration with `prisma migrate dev --name <name>` **only** on a local/dev database you can reset.
+2. `pnpm prisma:generate`.
+3. Create a migration with `pnpm prisma:migrate --name <name>` **only** on a local/dev database you can reset.
 4. Never use `prisma db push` against shared or production data. The README currently suggests it; that is how the current drift happened.
 
 Known schema problems:
@@ -93,6 +92,6 @@ Observed with `npx jest --runInBand` on 2026-12-10: **8 of 10 suites fail, 2 pas
 ## Change discipline
 
 - Keep the module boundary: a change to developer data belongs in `developer`, not in `skill` or `project`.
-- Do not add dependencies while two lockfiles are tracked (see root `AGENTS.md`); ROADMAP R-T01 decides the package manager.
-- Fetch and fast-forward `dev` before branching from it (`git fetch origin && git merge --ff-only origin/dev`).
-- Verification for this repo: `pnpm build`, the focused test(s) you added or touched, and a manual request against the endpoint when behavior is user-visible. Report exact commands and observed results.
+- pnpm is the only package manager (single `pnpm-lock.yaml`; ROADMAP R-T01 / Step 2). Do not add dependencies outside an authorized task.
+- Before branching, sync `dev` with `main` (`git fetch origin && git checkout dev && git merge origin/main`); `dev` must include `main` (standing rule, so files like this one do not disappear).
+- Verification for this repo: `pnpm typecheck`, `pnpm build`, the focused test(s) you added or touched, and a manual request against the endpoint when behavior is user-visible. Report exact commands and observed results.
