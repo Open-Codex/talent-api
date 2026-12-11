@@ -1,0 +1,98 @@
+# talent-api — backend agent instructions
+
+NestJS 11 + Prisma 7 REST API for OpenCodex Talent Hub. Root workspace context: `../AGENTS.md`.
+
+## Stack
+
+- NestJS `11.x` (`@nestjs/common`, `@nestjs/core`, `@nestjs/platform-express`), Express adapter.
+- Prisma `7.x` with `@prisma/adapter-pg` (driver adapter), PostgreSQL (Neon).
+- `@nestjs/jwt` + `passport-jwt` (7-day tokens), `bcrypt` cost 10.
+- `class-validator` / `class-transformer`, `@nestjs/swagger`, `@nestjs/throttler`.
+- Jest 30 + Supertest.
+- Node `^20.19 || ^22.12 || >=24` (Prisma 7 requirement).
+
+## Commands
+
+```bash
+pnpm start:dev      # watch mode, http://localhost:5000/api/v1
+pnpm build
+pnpm lint           # eslint --fix
+pnpm test
+pnpm test:e2e
+```
+
+`pnpm start:prod` is **broken** (`node dist/main`, build emits `dist/src/main.js`). Use `pnpm start:dev` or `node dist/src/main.js` for production checks until ROADMAP R-T05 lands.
+
+There is no `prisma generate`, `migrate` or `seed` script yet. Run the CLI directly:
+
+```bash
+pnpm exec prisma generate
+pnpm exec prisma migrate dev
+pnpm exec prisma migrate deploy
+```
+
+## Structure
+
+| Path | Purpose |
+|---|---|
+| `src/main.ts` | Bootstrap: prefix, CORS, helmet, validation pipe, Swagger, port |
+| `src/app.module.ts` | Root wiring + throttler guard |
+| `src/modules/auth/` | Register, login, JWT strategy |
+| `src/modules/developer/` | Public directory/profile, own-profile update |
+| `src/modules/skill/` | Catalogue, admin create, self-assign |
+| `src/modules/project/` | Authenticated project CRUD |
+| `src/prisma/` | Global `PrismaService` |
+| `src/common/` | Guards, decorators, serializer interceptor |
+| `prisma/schema.prisma` | Data model and enums |
+
+Empty files that are placeholders, not features: `src/config/configuration.ts`, `src/config/env.validation.ts`, `src/common/dto/pagination.dto.ts`, `src/common/filters/http-exception.filter.ts`.
+
+## Conventions
+
+- Tabs, single quotes, trailing commas (Prettier config).
+- One module per domain: controller + service + DTOs + optional entity.
+- Every input goes through a DTO with `class-validator`. The global pipe uses `whitelist` + `forbidNonWhitelisted`: an undeclared field is a 400, not ignored.
+- Guards are per route: `@UseGuards(JwtAuthGuard)` and `@Roles('ADMIN')` for admin-only. There is no global auth guard; a new endpoint is public unless guarded.
+- Password hashes never leave the service. Public serializers must not expose `email`; do not copy the current `DeveloperEntity` pattern.
+- Prisma access lives in services, never in controllers.
+- Use `prisma.$transaction` when a write spans more than one statement (e.g. replacing skills).
+- Swagger: add `@ApiProperty` / `@ApiOperation` to new or changed DTOs and routes. The project has no Swagger CLI plugin, so decorators are the only source of schemas.
+- Return the existing shapes: paginated lists are `{ data, meta: { total, page, lastPage } }`; delete/assign operations return `{ message }`.
+
+## Prisma workflow (read before touching the schema)
+
+1. Edit `prisma/schema.prisma`.
+2. `pnpm exec prisma generate`.
+3. Create a migration with `prisma migrate dev --name <name>` **only** on a local/dev database you can reset.
+4. Never use `prisma db push` against shared or production data. The README currently suggests it; that is how the current drift happened.
+
+Known schema problems:
+
+- The `init` migration does **not** create `Cv`, but `convert_to_uuidv7` alters it. `migrate deploy` from scratch fails. Do not “fix” by adding a random migration without first baselining; see ROADMAP R-D01.
+- `convert_to_uuidv7` calls `uuidv7()`, which requires PostgreSQL 18.
+- `Project.developerId` and `Cv.developerId` have no indexes.
+- `Cv` has no module, service, controller or endpoint.
+
+## Security rules
+
+- `JWT_SECRET_KEY` is the env var; `JWT_SECRET` is wrong (old README). Never log the secret or the token.
+- Login must return the same error for unknown email and wrong password (it currently does).
+- Public profile responses must exclude `email` and `passwordHash`.
+- Rate limiting is misconfigured: `ttl` in `@nestjs/throttler` 6 is **milliseconds**, so `ttl: 60` means 20 requests per 60 ms. If you touch it, use `seconds()`/`minutes()` helpers.
+- CORS only allows `https://opencodex.app`; local development needs `localhost`.
+- Swagger is publicly reachable in production. Do not add secrets or internal-only routes to it without deciding exposure.
+
+## Testing reality
+
+Observed with `npx jest --runInBand` on 2026-12-10: **8 of 10 suites fail, 2 pass (2 tests)**. The failures are module resolution — services import `src/prisma/prisma.service` while Jest uses `rootDir: src` — not assertion failures. The passing tests only prove `AppController`/`AppService` are defined.
+
+- The e2e suite tests `GET /` only, without the global prefix or DB mocks.
+- Do not report “all tests pass” as proof of behavior. When you change a critical path, add or fix a real test and run it explicitly.
+- There is no CI yet.
+
+## Change discipline
+
+- Keep the module boundary: a change to developer data belongs in `developer`, not in `skill` or `project`.
+- Do not add dependencies while two lockfiles are tracked (see root `AGENTS.md`); ROADMAP R-T01 decides the package manager.
+- Fetch and fast-forward `dev` before branching from it (`git fetch origin && git merge --ff-only origin/dev`).
+- Verification for this repo: `pnpm build`, the focused test(s) you added or touched, and a manual request against the endpoint when behavior is user-visible. Report exact commands and observed results.

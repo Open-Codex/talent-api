@@ -1,0 +1,44 @@
+name: Feature request
+description: Propose a capability or change with a problem, a proposal and acceptance criteria
+title: "[feature]: "
+labels: ["type: feature"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Start from a concrete problem. Do not describe a solution without the problem it solves.
+        If this changes the API contract, the API change lands first.
+        Do not include secrets, credentials or personal data.
+  - type: textarea
+    id: problem
+    attributes:
+      label: Problem
+      description: What is painful or missing today, for whom, and what happens if nothing changes.
+      placeholder: ...
+    validations:
+      required: true
+  - type: textarea
+    id: proposal
+    attributes:
+      label: Proposal
+      description: The smallest change that solves the problem. Name affected endpoints, modules or contracts.
+      placeholder: ...
+    validations:
+      required: true
+  - type: textarea
+    id: acceptance
+    attributes:
+      label: Acceptance criteria
+      description: Observable conditions that prove the feature is done. One per line.
+      placeholder: |
+        - [ ] ...
+    validations:
+      required: true
+  - type: textarea
+    id: alternatives
+    attributes:
+      label: Alternatives considered
+      description: Other options and why they were discarded.
+      placeholder: ...
+    validations:
+      required: false

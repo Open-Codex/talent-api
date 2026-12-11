@@ -2,102 +2,162 @@
 
 <div align="center">
   <h3>Powered by NestJS and Prisma</h3>
-  <p>The robust, type-safe, and highly scalable REST API driving the OpenCodex Talent platform.</p>
+  <p>The type-safe REST API behind OpenCodex Talent Hub: authentication, developer profiles, skills and projects.</p>
 </div>
 
 ---
 
-## 🎯 Overview
+## Overview
 
-This repository folder (`/nestjs`) contains the core backend services. It is responsible for user authentication, strict data validation, Role-Based Access Control (RBAC), and persisting developer portfolios securely in a PostgreSQL database using Prisma ORM.
+This repository is the backend of [OpenCodex Talent Hub](https://opencodex.app). It owns authentication, validation, role-based access control and persistence in PostgreSQL through Prisma.
 
-## 💡 Why NestJS & Prisma?
+The frontend is a separate repository: [Open-Codex/opencodex](https://github.com/Open-Codex/opencodex).
 
-NestJS was strictly chosen over Express to enforce an **opinionated, scalable architecture** capable of handling open-source contributions seamlessly. Its Angular-like modularity ensures clear segregation of responsibilities, while Prisma provides end-to-end type safety directly mapped to our PostgreSQL schema.
+## Tech stack
 
-## 🛠 Tech & Architecture
+| Layer | Technology |
+|---|---|
+| Framework | NestJS 11 (`@nestjs/common`, `@nestjs/platform-express`) |
+| Language | TypeScript 5 (strict) |
+| ORM | Prisma 7 + `@prisma/adapter-pg` |
+| Database | PostgreSQL (Neon in production) |
+| Auth | `@nestjs/jwt` + `passport-jwt`, 7-day tokens |
+| Passwords | `bcrypt` (cost 10) |
+| Validation | `class-validator` + `class-transformer` |
+| Docs | Swagger / OpenAPI |
+| Rate limiting | `@nestjs/throttler` |
+| Tests | Jest 30 + Supertest |
 
-- **Framework:** NestJS 10+
-- **Database:** PostgreSQL
-- **ORM:** Prisma
-- **Auth:** Passport & `@nestjs/jwt` strategies
-- **API Documentation:** Swagger / OpenAPI
-- **Validation:** Explicit DTOs with `class-validator` and `class-transformer`
+## Requirements
 
-### Core Modules
-1. **AuthModule**: Manages user registration, login, JWT issuance, and payload validation.
-2. **DeveloperModule**: Handles searching developers (with strict `limit` and `page` filters), and updating profiles (seniority, role, avatars, availability).
-3. **ProjectModule**: Full CRUD for developer portfolios.
-4. **SkillModule**: Central catalogue for assigning skills to developers.
+- **Node.js `^20.19 || ^22.12 || >=24`** (Prisma 7 requirement; NestJS 11 needs `>=20`).
+- **pnpm 11** (the repository currently tracks both `pnpm-lock.yaml` and `package-lock.json`; the installed workspace uses pnpm).
+- PostgreSQL 18 if you rely on the `uuidv7()` migration function.
 
-## 🔒 Security & Authorization
+## Getting started
 
-All secure endpoints utilize custom guards (`JwtAuthGuard`). 
-Furthermore, the platform enforces **RBAC (Role-Based Access Control)** using Prisma enums (`USER` vs `ADMIN`). Only users with the `ADMIN` systemRole property encoded in their JWT can access admin-specific backend mutations (e.g., creating universal skills).
+```bash
+git clone https://github.com/Open-Codex/talent-api.git
+cd talent-api
+pnpm install
+```
 
-## 🚀 Getting Started
+Create `.env`:
 
-### Prerequisites
-- **Node.js** v18+
-- **Docker** (recommended for running PostgreSQL locally)
-- **PostgreSQL** (if not using Docker)
+```env
+DATABASE_URL="postgresql://user:password@host:5432/opencodex_talent?schema=public"
+JWT_SECRET_KEY="change-me"
+PORT=5000
+```
 
-### Installation
+> The variable is `JWT_SECRET_KEY`, not `JWT_SECRET`. Older docs used the wrong name and authentication silently failed.
 
-1. **Navigate to the API folder**
-   ```bash
-   cd nestjs
-   ```
+Generate the Prisma client and prepare the schema:
 
-2. **Install dependencies**
-   ```bash
-   npm install
-   ```
+```bash
+pnpm exec prisma generate
+pnpm exec prisma migrate dev
+```
 
-3. **Environment Setup**
-   Create a `.env` file in the `nestjs` directory:
-   ```env
-   # Example PostgreSQL Connection
-   DATABASE_URL="postgresql://postgres:password@localhost:5432/opencodex_talent?schema=public"
-   
-   # JWT Secret
-   JWT_SECRET="super-secret-key-change-me"
-   
-   # Port
-   PORT=5000
-   ```
+Start the API:
 
-4. **Initialize Prisma (Database Sync)**
-   Ensure your Postgres database is running, then deploy the schema:
-   ```bash
-   npx prisma generate
-   npx prisma db push
-   ```
+```bash
+pnpm start:dev
+```
 
-5. **Start the API Server**
-   ```bash
-   npm run start:dev
-   ```
+- API base: `http://localhost:5000/api/v1`
+- Swagger UI: `http://localhost:5000/api/docs`
 
-   The server will run at `http://localhost:5000/api/v1`.
+### Migration warning
 
-## 📚 API Documentation (Swagger)
+The committed migration chain is **incomplete**: `20260324042202_init` does not create the `Cv` table, while `20260924051721_convert_to_uuidv7` alters it. `prisma migrate deploy` from an empty database fails until this is fixed (tracked as R-D01 in `../ROADMAP.md`).
 
-A fully interactive OpenAPI specification is bundled automatically. 
+Do **not** use `prisma db push` against shared or production data. That is how the current drift appeared. For an existing database, baseline the migrations before adding new ones.
 
-With the development server running, navigate to:
-**👉 `http://localhost:5000/api/docs`**
+## Scripts
 
-You can visually explore all available endpoints, DTO schemas, and even emit test requests directly from the UI.
+| Script | Description |
+|---|---|
+| `pnpm start:dev` | Watch mode |
+| `pnpm build` | `nest build` |
+| `pnpm start:prod` | **Broken**: points to `dist/main`, build emits `dist/src/main.js` (R-T05) |
+| `pnpm lint` | ESLint with `--fix` |
+| `pnpm format` | Prettier |
+| `pnpm test` | Jest unit specs (partly non-functional, see below) |
+| `pnpm test:e2e` | E2E suite (only `GET /` today) |
 
-## 📦 Database Schema Details
+Prisma CLI commands are not wrapped in scripts yet; run them with `pnpm exec prisma <command>`.
 
-The core entities are represented in Prisma as follows:
+## API surface
 
-- **Users**: Authentication entity containing credentials and System Roles.
-- **DeveloperProfiles**: Holds the actual visible information (`username`, `bio`, `seniority`, `role`, `location`, `avatarSeed`).
-- **Projects**: Belongs to a single developer, showcasing their repository (`repoUrl`) and live builds (`productionUrl`).
-- **Skills**: Global lookup table linked through a many-to-many relationship with DeveloperProfiles.
+Global prefix: `/api/v1`. All routes below are relative to it.
 
----
-*Built for the OpenCodex community.*
+| Method | Path | Auth | Description |
+|---|---|---|---|
+| GET | `/` | Public | Health-ish “Hello World” |
+| POST | `/auth/register` | Public | Create developer, returns `{ access_token }` |
+| POST | `/auth/login` | Public | Returns `{ access_token }` |
+| GET | `/developer` | Public | Paginated directory (`page`, `limit` ≤ 50, `stack`, `location`, `seniority`, `status`, `role`) |
+| GET | `/developer/featured` | Public | Featured profiles (`limit` unvalidated) |
+| GET | `/developer/:username` | Public | Profile with skills and projects |
+| PATCH | `/developer/me` | JWT | Update own profile |
+| GET | `/skill` | Public | Full skill catalogue |
+| POST | `/skill` | JWT + `ADMIN` | Create a skill |
+| POST | `/skill/me` | JWT | Replace own skills |
+| POST | `/project` | JWT | Create project |
+| GET | `/project/me` | JWT | Own projects |
+| PATCH | `/project/:id` | JWT + owner | Update project |
+| DELETE | `/project/:id` | JWT + owner | Delete project |
+
+Paginated responses use `{ data, meta: { total, page, lastPage } }`.
+
+## Authentication and authorization
+
+- JWT payload: `{ sub, email, systemRole }`, signed with `JWT_SECRET_KEY`, valid for 7 days.
+- `systemRole` is `USER` by default; the register endpoint cannot set it. `ADMIN` is assigned out of band.
+- `JwtAuthGuard` protects private routes; `RolesGuard` checks `@Roles(...)` metadata.
+- There is no global auth guard: new endpoints are public unless you add `@UseGuards(JwtAuthGuard)`.
+- Login failures return the same message for unknown email and wrong password.
+
+## Data model
+
+| Model | Notes |
+|---|---|
+| `Developer` | UUIDv7 id, unique `email`/`username`, `passwordHash`, `role` (free text), `seniority`, `status`, `avatarStyle`, `avatarSeed`, `featured`, `systemRole`, bio/readme/social URLs |
+| `Skill` | Unique name + `SkillCategory` |
+| `DeveloperSkill` | Many-to-many join with cascading deletes |
+| `Project` | Belongs to a developer; `title`, `description`, `repoUrl`, `productionUrl` |
+| `Cv` | Model exists but has no module, service or endpoint |
+
+Enums: `Seniority`, `SkillCategory`, `AvatarStyle`, `DeveloperStatus`, `UserRole`.
+
+`role` (job title, free text) and `systemRole` (permission role) are different things. Do not conflate them.
+
+## Testing reality
+
+Observed on 2026-12-10 with `npx jest --runInBand`: **8 of 10 suites fail, 2 pass (2 tests)**. The failures are module resolution (services import `src/prisma/prisma.service` while Jest uses `rootDir: src`), not assertion failures.
+
+- The e2e suite only checks `GET /` returns `"Hello World!"`, without the global prefix or a test database.
+- There is no CI workflow.
+
+Do not assume the suite proves behavior. Critical paths (register, login, guards, DTO validation) need real tests.
+
+## Security notes
+
+- Never expose `email` or `passwordHash` in public responses. The current `GET /developer/:username` still exposes `email` (see `../architecture.md` §7.2).
+- `@nestjs/throttler` `ttl` is in **milliseconds**: the current `ttl: 60` means 20 requests per 60 ms, effectively no limit.
+- CORS only allows `https://opencodex.app`; local development needs an explicit `localhost` origin.
+- Swagger is publicly reachable in production; do not document internal-only endpoints or secrets.
+
+## Related docs
+
+- Product: [`../OPENCODEX.md`](../OPENCODEX.md)
+- Architecture: [`../architecture.md`](../architecture.md)
+- Roadmap: [`../ROADMAP.md`](../ROADMAP.md)
+- Agent instructions: [`AGENTS.md`](./AGENTS.md)
+
+## License
+
+Apache License 2.0. See [`LICENSE`](./LICENSE).
+
+> Note: `package.json` still declares `"license": "UNLICENSED"`. The `LICENSE` file is authoritative; aligning the metadata is tracked in the roadmap (R-X04).
