@@ -1,0 +1,59 @@
+name: Bug report
+description: Report an observable defect with evidence and a minimal reproduction
+title: "[bug]: "
+labels: ["type: bug"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Thanks for helping make OpenCodex reliable. Fill every required field.
+        Do not include secrets, credentials or personal data.
+  - type: textarea
+    id: context
+    attributes:
+      label: Context
+      description: Environment and state where the defect happens.
+      placeholder: |
+        - Environment (OS, Node or runtime version):
+        - Where (endpoint, module or command):
+        - When it started:
+    validations:
+      required: true
+  - type: textarea
+    id: evidence
+    attributes:
+      label: Evidence
+      description: Exact steps to reproduce, observed behavior, expected behavior, and logs or responses.
+      placeholder: |
+        Steps:
+        1. ...
+        Observed:
+        Expected:
+        Logs or response (redact secrets, tokens and personal data):
+    validations:
+      required: true
+  - type: textarea
+    id: acceptance
+    attributes:
+      label: Acceptance criteria
+      description: Observable conditions that prove the fix. One per line.
+      placeholder: |
+        - [ ] ...
+    validations:
+      required: true
+  - type: textarea
+    id: scope
+    attributes:
+      label: Scope
+      description: Files, modules, endpoints or screens this fix may touch.
+      placeholder: ...
+    validations:
+      required: true
+  - type: textarea
+    id: out_of_scope
+    attributes:
+      label: Out of scope
+      description: Related work this issue does not cover.
+      placeholder: ...
+    validations:
+      required: false
