@@ -76,13 +76,15 @@ Do **not** use `prisma db push` against shared or production data. That is how t
 
 ## Seed data and test database
 
-`pnpm db:seed` is idempotent (every record is written with `upsert`) and inserts:
+`pnpm db:seed` is idempotent and inserts:
 
 - an `ADMIN` developer built from `SEED_ADMIN_EMAIL` and `SEED_ADMIN_PASSWORD`;
 - the base skills catalogue;
 - a test developer (`developer@opencodex.test`, username `seed-developer`) with skills and projects.
 
-Both seeded accounts authenticate with the `SEED_ADMIN_PASSWORD` value. The script refuses to run when `NODE_ENV=production` and never runs automatically.
+Both seeded accounts authenticate with the `SEED_ADMIN_PASSWORD` value. Set `SEED_ADMIN_EMAIL` and `SEED_ADMIN_PASSWORD` in `.env` (or export them) before running the seed; without them it fails fast. The script refuses to run when `NODE_ENV=production` and never runs automatically.
+
+`TEST_DATABASE_URL` is only a place to keep the test branch connection string: the Prisma and seed commands read `DATABASE_URL`, so pass it explicitly when targeting the test database (for example `DATABASE_URL="$TEST_DATABASE_URL" pnpm db:seed`).
 
 Use a database that is not the `dev` branch or production. Two options:
 
@@ -97,11 +99,11 @@ docker run -d --name opencodex-test-db \
 
 export DATABASE_URL="postgresql://opencodex:opencodex@localhost:55432/opencodex_test"
 pnpm prisma:deploy
-pnpm db:seed
+pnpm db:seed # requires SEED_ADMIN_EMAIL/SEED_ADMIN_PASSWORD in .env
 pnpm db:seed # the second run must not duplicate data
 ```
 
-**Neon branch:** create a branch that is not `dev` or production (the `testing` branch is reserved for this), point `DATABASE_URL` at it, then run `pnpm prisma:deploy && pnpm db:seed`.
+**Neon branch:** create a branch that is not `dev` or production (the `testing` branch is reserved for this), run the commands with `DATABASE_URL` set to that branch (for example from `TEST_DATABASE_URL`), then `pnpm prisma:deploy && pnpm db:seed`.
 
 ## Scripts
 
