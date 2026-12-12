@@ -1,0 +1,101 @@
+name: CI
+
+on:
+  pull_request:
+  push:
+    branches:
+      - dev
+      - main
+
+concurrency:
+  group: ci-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+jobs:
+  build-test:
+    name: Lint, build, unit tests and e2e
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+
+    services:
+      postgres:
+        image: postgres:18-alpine
+        env:
+          POSTGRES_USER: opencodex
+          POSTGRES_PASSWORD: opencodex
+          POSTGRES_DB: opencodex_ci
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U opencodex -d opencodex_ci"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 10
+
+    env:
+      # Disposable database for the workflow-level migrate deploy. The e2e
+      # harness requires TEST_DATABASE_URL to point to a different database.
+      DATABASE_URL: postgresql://opencodex:opencodex@localhost:5432/opencodex_ci
+      TEST_DATABASE_URL: postgresql://opencodex:opencodex@localhost:5432/opencodex_test
+      JWT_SECRET_KEY: ci-only-jwt-secret
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Set up pnpm
+        uses: pnpm/action-setup@v4
+
+      - name: Set up Node
+        uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: pnpm
+
+      - name: Install dependencies
+        run: pnpm install --frozen-lockfile
+
+      - name: Generate Prisma client
+        run: pnpm prisma:generate
+
+      - name: Create the e2e database
+        run: |
+          container_id="$(docker ps -q --filter ancestor=postgres:18-alpine)"
+          if [ -z "$container_id" ]; then
+            echo "::error::PostgreSQL service container not found"
+            exit 1
+          fi
+          docker exec "$container_id" \
+            psql -U opencodex -d postgres -c 'CREATE DATABASE opencodex_test'
+
+      - name: Apply migrations
+        run: pnpm prisma:deploy
+
+      - name: Lint
+        run: pnpm lint
+
+      - name: Typecheck
+        run: pnpm typecheck
+
+      - name: Build
+        run: pnpm build
+
+      - name: Export the OpenAPI document
+        run: pnpm openapi:export
+
+      - name: Unit tests
+        run: pnpm test
+
+      - name: E2E tests
+        run: pnpm test:e2e
+
+      - name: Upload the OpenAPI document
+        uses: actions/upload-artifact@v4
+        with:
+          name: openapi
+          path: openapi.json
+          if-no-files-found: error
+          retention-days: 14

@@ -96,7 +96,7 @@ Updated 2026-12-11 (ROADMAP Step 11): `pnpm test` is green with **8 suites, 25 p
 - `pnpm test:e2e:db:up` starts the disposable PostgreSQL container from `docker-compose.test.yml` (loopback `127.0.0.1:55432`, data on tmpfs); `pnpm test:e2e:db:down` removes it and discards the data. Never point `TEST_DATABASE_URL` at dev or production.
 - `src/app.controller.spec.ts` covers the hello response; `src/prisma/prisma.service.spec.ts` is a smoke test.
 - Do not report “all tests pass” as proof of behavior. When you change a critical path, add or fix a real test and run it explicitly.
-- There is no CI yet.
+- CI (`.github/workflows/ci.yml`, ROADMAP Step 13) runs on every pull request and on pushes to `dev`/`main`: frozen install, Prisma generate, a migrate deploy on a fresh database, lint, typecheck, build, unit tests, e2e against a PostgreSQL 18 service container, and an OpenAPI export uploaded as an artifact.
 
 ## Change discipline
 
