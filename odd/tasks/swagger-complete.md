@@ -61,4 +61,11 @@ Tests: `pnpm lint`, `pnpm typecheck`, `pnpm build`, `pnpm test`, `pnpm test:e2e`
 - Non-blocking advisories resolved in a follow-up commit: `POST /skill/me` documented 200 while the handler returns 201; the security test now states it checks bearer metadata, and a new assertion pins the documented success status per operation; Developer entity types now match the documented enums and `ProjectResponseDto[]`; dead `Expose();` removed from `CvEntity`.
 - Deferred: `GET /developer/:username` still exposes `email` at runtime and in the contract; Step 23 removes both. The ts-jest contract test cannot observe CLI-plugin metadata, so Step 13 CI should assert the generated `openapi.json` has no `passwordHash` and that documented statuses match the handlers.
 
+### L6 — 2026-12-12 — Follow-up assessment
+
+- Commit `5c25a09` assessed against the acknowledged boundary `aa1dd91`: medium risk, `under_budget`, review not required.
+- Final branch verification: `pnpm lint` 0/0, `pnpm typecheck` clean, `pnpm build` emits `dist/main.js`, `pnpm test` 9 suites / 34 passed + 2 todo, `pnpm test:e2e` 5/5 against the disposable database.
+- Step 13 follow-up: validate the built `openapi.json` in CI (no `passwordHash`; documented success statuses match the handlers).
+
+
 
