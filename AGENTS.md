@@ -68,10 +68,13 @@ Empty files that are placeholders, not features: `src/config/configuration.ts`, 
 3. Create a migration with `pnpm prisma:migrate --name <name>` **only** on a local/dev database you can reset.
 4. Never use `prisma db push` against shared or production data. The README currently suggests it; that is how the current drift happened.
 
+Migrations (ROADMAP Step 6): the history is baselined with `0_init` and
+`20261211130000_drop_uuidv7_defaults`; `migrate deploy` from an empty database
+was verified on PostgreSQL 17 and 18. Prisma generates UUIDv7 IDs with
+`uuid(7)`, so the schema has no database-side `uuidv7()` default.
+
 Known schema problems:
 
-- The `init` migration does **not** create `Cv`, but `convert_to_uuidv7` alters it. `migrate deploy` from scratch fails. Do not “fix” by adding a random migration without first baselining; see ROADMAP R-D01.
-- `convert_to_uuidv7` calls `uuidv7()`, which requires PostgreSQL 18.
 - `Project.developerId` and `Cv.developerId` have no indexes.
 - `Cv` has no module, service, controller or endpoint.
 
