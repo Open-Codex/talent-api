@@ -84,9 +84,9 @@ Known schema problems:
 
 ## Testing reality
 
-Updated 2026-12-11 (ROADMAP Step 8): `moduleNameMapper` in `package.json` and `test/jest-e2e.json` maps `src/*` for Jest, so all 10 suites now load. **10 suites still fail, 2 pass (2 tests)**: the default Nest scaffolds instantiate services and controllers without their dependencies, so Nest cannot resolve `PrismaService`/`JwtService`/etc. Those are placeholders replaced with real tests in ROADMAP Steps 9–10; `pnpm test` is not green yet.
+Updated 2026-12-11 (ROADMAP Step 9): `pnpm test` is green with **5 suites and 13 tests**. `auth.service.spec.ts` covers register/login with hand-rolled Prisma and Jwt mocks (real bcrypt); `roles.guard.spec.ts` covers the role gate; `jwt.strategy.spec.ts` covers the payload mapping. The broken Nest scaffolds were removed; domain service tests arrive in Step 10 and the e2e harness in Step 11. Unit tests stay database-free: mock `PrismaService`; only the Step 11 e2e suite uses the test database.
 
-- `src/app.controller.spec.ts` and `src/prisma/prisma.service.spec.ts` are the only passing suites; they only prove the classes are defined.
+- `src/app.controller.spec.ts` covers the hello response; `src/prisma/prisma.service.spec.ts` is a smoke test.
 
 - The e2e suite tests `GET /` only, without the global prefix or DB mocks.
 - Do not report “all tests pass” as proof of behavior. When you change a critical path, add or fix a real test and run it explicitly.
