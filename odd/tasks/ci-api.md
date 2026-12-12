@@ -59,3 +59,20 @@ Tests: `pnpm lint`, `pnpm typecheck`, `pnpm build`, `pnpm test`, `pnpm test:e2e`
 - `pnpm test`: 9 suites / 34 passed + 2 todo.
 - `pnpm test:e2e` with the CI environment (`DATABASE_URL` on `opencodex_ci`, `TEST_DATABASE_URL` on `opencodex_test`, dummy `JWT_SECRET_KEY`): 5/5 in 15.9 s, migrations and seed inside the suite.
 - Pending: the GitHub run on a pull request (S7/T5), which needs the branch pushed and the PR opened.
+
+### L6 — 2026-12-12 — Native review outcome
+
+- Assessment: `high` risk, `review_due: true`, escalated item 5 (delivery or environment) plus the workflow's `process_boundary` and `shell_source` signals.
+- Consent was relayed losslessly and the user chose "Review this change" (`granted`).
+- Lineage `review-95db908a4d347175`, lenses `review-risk` + `review-reliability`; final state `approved`, authority burned.
+- `review-risk`: no findings.
+- `review-reliability`: R3-001 blocker (CI does not reject a committed `.only` in unit tests) was refuted by the provider refuter (proof_refs: `probe unavailable on opencode`). R3-002 warning (the `passwordHash` export guard has no automated assertion) and R3-003 suggestion (the export command can consume a stale `dist/` if run alone) remain non-blocking advisories; the approved envelope classifies them as separate later work. The workflow already orders build before export.
+- Native signoff is informational; delivery remains a user decision.
+
+### L7 — 2026-12-12 — Independent verification
+
+- Verdicts per spec: S1-S6 and S8-S10 met; S7 unverified because no GitHub run exists yet.
+- Probes: `actionlint` 0 parse/0 rule errors; fresh-database deploy on the same PostgreSQL 18 image; the full local pipeline in CI order; removing `dist/` makes the export fail with `MODULE_NOT_FOUND`; injecting `passwordHash` into the compiled document makes the export exit 1 with the expected message; workflow commands, env values, triggers and artifact match the specs; `git diff --name-status ee41dbe..b2a148b` stays inside the six expected paths and the lockfile hash is unchanged.
+- No blockers. Scratch `/tmp/opencode/verify-ci-api.uMp4hR` removed by the parent.
+- Notes: the verifier's scratch store was empty, so its first install used the network (a disclosed deviation from its no-network rule); pre-existing `AGENTS.md` inaccuracies (the Swagger CLI plugin note and the 8 suites/25 tests count) predate this step and belong to Step 18; `pnpm openapi:export` needs `JWT_SECRET_KEY` (the workflow supplies the dummy, locally `.env` has it).
+- A static workflow regression test was offered (`src/ci-workflow.spec.ts`, 8 assertions) but not adopted, to keep the approved candidate frozen; recorded as an optional follow-up.
