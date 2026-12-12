@@ -21,6 +21,8 @@ pnpm typecheck
 pnpm lint           # check only; pnpm lint:fix applies fixes
 pnpm test
 pnpm test:e2e
+pnpm test:e2e:db:up
+pnpm test:e2e:db:down
 pnpm prisma:generate
 pnpm prisma:migrate
 pnpm prisma:deploy
@@ -66,10 +68,13 @@ Empty files that are placeholders, not features: `src/config/configuration.ts`, 
 3. Create a migration with `pnpm prisma:migrate --name <name>` **only** on a local/dev database you can reset.
 4. Never use `prisma db push` against shared or production data. The README currently suggests it; that is how the current drift happened.
 
+Migrations (ROADMAP Step 6): the history is baselined with `0_init` and
+`20261211130000_drop_uuidv7_defaults`; `migrate deploy` from an empty database
+was verified on PostgreSQL 17 and 18. Prisma generates UUIDv7 IDs with
+`uuid(7)`, so the schema has no database-side `uuidv7()` default.
+
 Known schema problems:
 
-- The `init` migration does **not** create `Cv`, but `convert_to_uuidv7` alters it. `migrate deploy` from scratch fails. Do not “fix” by adding a random migration without first baselining; see ROADMAP R-D01.
-- `convert_to_uuidv7` calls `uuidv7()`, which requires PostgreSQL 18.
 - `Project.developerId` and `Cv.developerId` have no indexes.
 - `Cv` has no module, service, controller or endpoint.
 
@@ -84,11 +89,12 @@ Known schema problems:
 
 ## Testing reality
 
-Updated 2026-12-11 (ROADMAP Step 10): `pnpm test` is green with **8 suites, 25 passing tests and 2 todos**. `auth.service.spec.ts` covers register/login with hand-rolled Prisma and Jwt mocks (real bcrypt); `roles.guard.spec.ts` covers the role gate; `jwt.strategy.spec.ts` covers the payload mapping; `developer.service.spec.ts`, `project.service.spec.ts` and `skill.service.spec.ts` cover the domain services (filters, pagination, ownership, duplicate and missing records) with mocked Prisma. The two todos document known gaps: mixed-case duplicate skills (issue #59) and non-transactional skill replacement (B-API-08 / Step 28). The e2e harness arrives in Step 11. Unit tests stay database-free: mock `PrismaService`; only the Step 11 e2e suite uses the test database.
+Updated 2026-12-11 (ROADMAP Step 11): `pnpm test` is green with **8 suites, 25 passing tests and 2 todos**. `auth.service.spec.ts` covers register/login with hand-rolled Prisma and Jwt mocks (real bcrypt); `roles.guard.spec.ts` covers the role gate; `jwt.strategy.spec.ts` covers the payload mapping; `developer.service.spec.ts`, `project.service.spec.ts` and `skill.service.spec.ts` cover the domain services (filters, pagination, ownership, duplicate and missing records) with mocked Prisma. The two todos document known gaps: mixed-case duplicate skills (issue #59) and non-transactional skill replacement (B-API-08 / Step 28). Unit tests stay database-free: mock `PrismaService`; only the e2e suite uses the test database.
 
+- `pnpm test:e2e` boots the real `AppModule` through `configureApp` (the same prefix, `ValidationPipe`, CORS, helmet and Swagger wiring as `main.ts`) and covers register/login, `GET /developer`, the 401 on `PATCH /developer/me`, the 403 on `POST /skill` as a normal user and the 400 for an unknown DTO field.
+- The e2e harness refuses to run unless `TEST_DATABASE_URL` is set, differs from `DATABASE_URL` and `NODE_ENV` is not `production`. `test/global-setup.ts` applies migrations and runs the idempotent seed before the suite; `test/setup-env.ts` re-applies the URL inside every worker.
+- `pnpm test:e2e:db:up` starts the disposable PostgreSQL container from `docker-compose.test.yml` (port 55432, data on tmpfs); `pnpm test:e2e:db:down` removes it and discards the data. Never point `TEST_DATABASE_URL` at dev or production.
 - `src/app.controller.spec.ts` covers the hello response; `src/prisma/prisma.service.spec.ts` is a smoke test.
-
-- The e2e suite tests `GET /` only, without the global prefix or DB mocks.
 - Do not report “all tests pass” as proof of behavior. When you change a critical path, add or fix a real test and run it explicitly.
 - There is no CI yet.
 
