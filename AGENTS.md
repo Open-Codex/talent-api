@@ -84,7 +84,7 @@ Known schema problems:
 
 ## Testing reality
 
-Updated 2026-12-11 (ROADMAP Step 9): `pnpm test` is green with **5 suites and 13 tests**. `auth.service.spec.ts` covers register/login with hand-rolled Prisma and Jwt mocks (real bcrypt); `roles.guard.spec.ts` covers the role gate; `jwt.strategy.spec.ts` covers the payload mapping. The broken Nest scaffolds were removed; domain service tests arrive in Step 10 and the e2e harness in Step 11. Unit tests stay database-free: mock `PrismaService`; only the Step 11 e2e suite uses the test database.
+Updated 2026-12-11 (ROADMAP Step 10): `pnpm test` is green with **8 suites, 25 passing tests and 2 todos**. `auth.service.spec.ts` covers register/login with hand-rolled Prisma and Jwt mocks (real bcrypt); `roles.guard.spec.ts` covers the role gate; `jwt.strategy.spec.ts` covers the payload mapping; `developer.service.spec.ts`, `project.service.spec.ts` and `skill.service.spec.ts` cover the domain services (filters, pagination, ownership, duplicate and missing records) with mocked Prisma. The two todos document known gaps: mixed-case duplicate skills (issue #59) and non-transactional skill replacement (B-API-08 / Step 28). The e2e harness arrives in Step 11. Unit tests stay database-free: mock `PrismaService`; only the Step 11 e2e suite uses the test database.
 
 - `src/app.controller.spec.ts` covers the hello response; `src/prisma/prisma.service.spec.ts` is a smoke test.
 
