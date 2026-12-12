@@ -24,7 +24,7 @@ Tests: `pnpm lint`, `pnpm typecheck`, `pnpm build`, `pnpm test`, `pnpm test:e2e`
 - T2 — Workflow `.github/workflows/ci.yml` (S1–S5, S8). Status: done.
 - T3 — OpenAPI export script from `dist/`, artifact upload and `passwordHash` guard (S6, S9). Status: done.
 - T4 — Local verification: install frozen, generate, deploy on a fresh database, lint, typecheck, build, unit, e2e and export (S4, S8, S9). Status: done.
-- T5 — Push branch and open the test PR; confirm green CI on GitHub (S7). Status: pending user decision.
+- T5 — Push branch and open the test PR; confirm green CI on GitHub (S7). Status: done (run 49020553931 on PR #72, all steps green).
 
 ## Log
 
@@ -76,3 +76,10 @@ Tests: `pnpm lint`, `pnpm typecheck`, `pnpm build`, `pnpm test`, `pnpm test:e2e`
 - No blockers. Scratch `/tmp/opencode/verify-ci-api.uMp4hR` removed by the parent.
 - Notes: the verifier's scratch store was empty, so its first install used the network (a disclosed deviation from its no-network rule); pre-existing `AGENTS.md` inaccuracies (the Swagger CLI plugin note and the 8 suites/25 tests count) predate this step and belong to Step 18; `pnpm openapi:export` needs `JWT_SECRET_KEY` (the workflow supplies the dummy, locally `.env` has it).
 - A static workflow regression test was offered (`src/ci-workflow.spec.ts`, 8 assertions) but not adopted, to keep the approved candidate frozen; recorded as an optional follow-up.
+
+### L8 — 2026-12-12 — GitHub run
+
+- Issue #71 and PR #72 (base `dev`) created from the branch.
+- Workflow run `49020553931` on PR #72: all steps green in 1m 5s, including the fresh-database deploy, the e2e suite and the OpenAPI artifact upload. S7 and the Step 13 acceptance are met.
+- Only annotation: Node.js 20 deprecation for `actions/checkout@v4`, `actions/setup-node@v4`, `actions/upload-artifact@v4` and `pnpm/action-setup@v4` (GitHub now forces them onto Node 24). Non-blocking; a major-version bump is a separate maintenance task.
+- Merge to `dev` and promotion to `main` remain user decisions; the ROADMAP execution note is recorded after both land.
