@@ -7,57 +7,118 @@ import {
 	IsEnum,
 } from 'class-validator';
 import { Seniority, AvatarStyle } from '@prisma/client';
+import { ApiPropertyOptional } from '@nestjs/swagger';
 
 export class UpdateDeveloperDto {
+	@ApiPropertyOptional({
+		description: 'Display name',
+		example: 'Jane Doe',
+	})
 	@IsOptional()
 	@IsString()
 	name?: string;
 
+	@ApiPropertyOptional({
+		description: 'Professional seniority level',
+		enum: Seniority,
+		example: Seniority.SENIOR,
+	})
 	@IsOptional()
 	@IsEnum(Seniority)
 	seniority?: Seniority;
 
+	@ApiPropertyOptional({
+		description: 'Professional role or title',
+		example: 'Full Stack Developer',
+	})
 	@IsOptional()
 	@IsString()
 	role?: string;
 
+	@ApiPropertyOptional({
+		description: 'Short biography',
+		maxLength: 500,
+		example: 'Full stack developer focused on TypeScript.',
+	})
 	@IsOptional()
 	@IsString()
 	bio?: string;
 
+	@ApiPropertyOptional({
+		description: 'Long-form README content',
+		example: '# Jane Doe',
+	})
 	@IsOptional()
 	@IsString()
 	readme?: string;
 
+	@ApiPropertyOptional({
+		description: 'Location',
+		example: 'Remote',
+	})
 	@IsOptional()
 	@IsString()
 	location?: string;
 
+	@ApiPropertyOptional({
+		description: 'Years of professional experience',
+		minimum: 0,
+		example: 5,
+	})
 	@IsOptional()
 	@IsInt()
 	@Min(0)
 	experienceYears?: number;
 
+	@ApiPropertyOptional({
+		description: 'Avatar generation style',
+		enum: AvatarStyle,
+		example: AvatarStyle.GEOMETRIC,
+	})
 	@IsOptional()
 	@IsEnum(AvatarStyle)
 	avatarStyle?: AvatarStyle;
 
+	@ApiPropertyOptional({
+		description: 'Whether the developer accepts remote work',
+		example: true,
+	})
 	@IsOptional()
 	@IsBoolean()
 	remoteOk?: boolean;
 
+	@ApiPropertyOptional({
+		description: 'GitHub profile URL',
+		format: 'uri',
+		example: 'https://github.com/jane-doe',
+	})
 	@IsOptional()
 	@IsString()
 	githubUrl?: string;
 
+	@ApiPropertyOptional({
+		description: 'LinkedIn profile URL',
+		format: 'uri',
+		example: 'https://www.linkedin.com/in/jane-doe',
+	})
 	@IsOptional()
 	@IsString()
 	linkedinUrl?: string;
 
+	@ApiPropertyOptional({
+		description: 'Twitter/X profile URL',
+		format: 'uri',
+		example: 'https://x.com/jane_doe',
+	})
 	@IsOptional()
 	@IsString()
 	twitterUrl?: string;
 
+	@ApiPropertyOptional({
+		description: 'Portfolio URL',
+		format: 'uri',
+		example: 'https://jane.dev',
+	})
 	@IsOptional()
 	@IsString()
 	portfolioUrl?: string;
