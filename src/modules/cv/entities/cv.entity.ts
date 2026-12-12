@@ -1,7 +1,6 @@
 import { Exclude, Expose } from 'class-transformer';
 import { ApiProperty } from '@nestjs/swagger';
 
-Expose();
 export class CvEntity {
 	@ApiProperty({
 		description: 'CV ID',

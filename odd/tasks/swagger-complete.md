@@ -26,7 +26,7 @@ Tests: `pnpm lint`, `pnpm typecheck`, `pnpm build`, `pnpm test`, `pnpm test:e2e`
 - T4 — Add response schemas for Developer, Skill, Project, CV and Auth token; annotate `DeveloperEntity` and `CvEntity`. Status: done.
 - T5 — Annotate the 6 controllers. Status: done.
 - T6 — OpenAPI Jest test. Status: done (`src/openapi.spec.ts`, 8 assertions).
-- T7 — Verify lint, typecheck, build, unit tests, e2e, docs JSON; review. Status: verification green, review pending.
+- T7 — Verify lint, typecheck, build, unit tests, e2e, docs JSON; review. Status: done (review approved, authority burned).
 
 ## Log
 
@@ -53,4 +53,12 @@ Tests: `pnpm lint`, `pnpm typecheck`, `pnpm build`, `pnpm test`, `pnpm test:e2e`
 - Built app smoke: `GET /api/docs` 200, `GET /api/docs-json` 200 with 20 operations, 14 paths, 22 component schemas and no empty schema.
 - Response schemas are the serialized shapes: `DeveloperListResponseDto` for listings, `DeveloperProfileDto` for the public profile, `DeveloperOwnDto` for `PATCH /developer/me`.
 - Known contract, intentional: `POST /auth/login` documents 201 until Step 31 changes it to 200.
+
+### L5 — 2026-12-12 — Native review outcome
+
+- Lineage `review-46f992045a29b3c9`, lenses `review-risk` + `review-readability`, refuter and targeted validator; final state `approved`, authority burned.
+- Blocking finding (corroborated): the Swagger CLI plugin added `passwordHash` to the built document because `classTransformerShim` was off. Fixed with `classTransformerShim: true`; verified the generated JSON no longer contains it.
+- Non-blocking advisories resolved in a follow-up commit: `POST /skill/me` documented 200 while the handler returns 201; the security test now states it checks bearer metadata, and a new assertion pins the documented success status per operation; Developer entity types now match the documented enums and `ProjectResponseDto[]`; dead `Expose();` removed from `CvEntity`.
+- Deferred: `GET /developer/:username` still exposes `email` at runtime and in the contract; Step 23 removes both. The ts-jest contract test cannot observe CLI-plugin metadata, so Step 13 CI should assert the generated `openapi.json` has no `passwordHash` and that documented statuses match the handlers.
+
 

@@ -15,28 +15,28 @@ const HTTP_METHODS = ['get', 'post', 'put', 'patch', 'delete'] as const;
 
 const API_PREFIX = '/api/v1';
 
-const EXPECTED_OPERATIONS = [
-	`GET ${API_PREFIX}`,
-	`POST ${API_PREFIX}/auth/register`,
-	`POST ${API_PREFIX}/auth/login`,
-	`GET ${API_PREFIX}/developer`,
-	`GET ${API_PREFIX}/developer/featured`,
-	`GET ${API_PREFIX}/developer/{username}`,
-	`PATCH ${API_PREFIX}/developer/me`,
-	`POST ${API_PREFIX}/skill`,
-	`GET ${API_PREFIX}/skill`,
-	`POST ${API_PREFIX}/skill/me`,
-	`POST ${API_PREFIX}/project`,
-	`GET ${API_PREFIX}/project/me`,
-	`GET ${API_PREFIX}/project/{id}`,
-	`PATCH ${API_PREFIX}/project/{id}`,
-	`DELETE ${API_PREFIX}/project/{id}`,
-	`GET ${API_PREFIX}/cv`,
-	`GET ${API_PREFIX}/cv/{id}`,
-	`POST ${API_PREFIX}/cv`,
-	`PATCH ${API_PREFIX}/cv/{id}`,
-	`DELETE ${API_PREFIX}/cv/{id}`,
-];
+const EXPECTED_OPERATIONS: Record<string, string> = {
+	[`GET ${API_PREFIX}`]: '200',
+	[`POST ${API_PREFIX}/auth/register`]: '201',
+	[`POST ${API_PREFIX}/auth/login`]: '201',
+	[`GET ${API_PREFIX}/developer`]: '200',
+	[`GET ${API_PREFIX}/developer/featured`]: '200',
+	[`GET ${API_PREFIX}/developer/{username}`]: '200',
+	[`PATCH ${API_PREFIX}/developer/me`]: '200',
+	[`POST ${API_PREFIX}/skill`]: '201',
+	[`GET ${API_PREFIX}/skill`]: '200',
+	[`POST ${API_PREFIX}/skill/me`]: '201',
+	[`POST ${API_PREFIX}/project`]: '201',
+	[`GET ${API_PREFIX}/project/me`]: '200',
+	[`GET ${API_PREFIX}/project/{id}`]: '200',
+	[`PATCH ${API_PREFIX}/project/{id}`]: '200',
+	[`DELETE ${API_PREFIX}/project/{id}`]: '200',
+	[`GET ${API_PREFIX}/cv`]: '200',
+	[`GET ${API_PREFIX}/cv/{id}`]: '200',
+	[`POST ${API_PREFIX}/cv`]: '201',
+	[`PATCH ${API_PREFIX}/cv/{id}`]: '200',
+	[`DELETE ${API_PREFIX}/cv/{id}`]: '200',
+};
 
 const EXPECTED_BODY_OPERATIONS = [
 	`POST ${API_PREFIX}/auth/register`,
@@ -148,7 +148,7 @@ describe('OpenAPI document', () => {
 			.map(({ key }) => key)
 			.sort();
 
-		expect(keys).toEqual([...EXPECTED_OPERATIONS].sort());
+		expect(keys).toEqual(Object.keys(EXPECTED_OPERATIONS).sort());
 	});
 
 	it('gives every operation a summary and a unique operationId', () => {
@@ -180,6 +180,17 @@ describe('OpenAPI document', () => {
 			expect({ key, hasSuccess: codes.length > 0 }).toEqual({
 				key,
 				hasSuccess: true,
+			});
+		}
+	});
+
+	it('documents the success status the handler returns', () => {
+		for (const { key, operation } of collectOperations(document)) {
+			const codes = successResponses(operation).map(([code]) => code);
+
+			expect({ key, codes }).toEqual({
+				key,
+				codes: [EXPECTED_OPERATIONS[key]],
 			});
 		}
 	});
@@ -240,7 +251,7 @@ describe('OpenAPI document', () => {
 		}
 	});
 
-	it('protects exactly the operations behind a JWT guard', () => {
+	it('marks exactly the operations that require bearer authentication', () => {
 		const secured = collectOperations(document)
 			.filter(
 				({ operation }) =>

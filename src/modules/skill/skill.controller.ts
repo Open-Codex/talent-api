@@ -81,7 +81,7 @@ export class SkillController {
 		summary: 'Assign skills to the current developer',
 		operationId: 'assignMySkills',
 	})
-	@ApiOkResponse({
+	@ApiCreatedResponse({
 		description: 'Skills updated successfully',
 		type: MessageResponseDto,
 	})

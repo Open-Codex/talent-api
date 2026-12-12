@@ -22,7 +22,7 @@ class SkillItem {
 		example: SkillCategory.LANGUAGE,
 	})
 	@Expose()
-	category!: string;
+	category!: SkillCategory;
 }
 
 class DeveloperSkillEntity {
@@ -75,7 +75,7 @@ export class DeveloperEntity {
 		example: Seniority.SENIOR,
 	})
 	@Expose()
-	seniority!: string;
+	seniority!: Seniority;
 
 	@ApiProperty({
 		description: 'Professional role or title',
@@ -121,7 +121,7 @@ export class DeveloperEntity {
 		example: AvatarStyle.GEOMETRIC,
 	})
 	@Expose()
-	avatarStyle!: string;
+	avatarStyle!: AvatarStyle;
 
 	@ApiProperty({
 		description: 'Avatar seed',
@@ -136,7 +136,7 @@ export class DeveloperEntity {
 		example: DeveloperStatus.AVAILABLE,
 	})
 	@Expose()
-	status!: string;
+	status!: DeveloperStatus;
 
 	@ApiProperty({
 		description: 'Whether the developer accepts remote work',
@@ -217,7 +217,7 @@ export class DeveloperEntity {
 		type: () => [ProjectResponseDto],
 	})
 	@Expose()
-	projects!: any[];
+	projects!: ProjectResponseDto[];
 
 	constructor(partial: Partial<DeveloperEntity>) {
 		Object.assign(this, partial);
