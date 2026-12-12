@@ -4,22 +4,23 @@ import request from 'supertest';
 import type { App } from 'supertest/types';
 import { AppModule } from 'src/app.module';
 import { configureApp } from 'src/app.setup';
-import {
-	E2E_SEED_ADMIN_PASSWORD,
-	E2E_SEED_DEVELOPER_EMAIL,
-} from './seed-constants';
+import { E2E_SEED_DEVELOPER_EMAIL, E2E_SEED_PASSWORD } from './seed-constants';
 
 interface TokenResponse {
 	access_token: string;
 }
 
 interface DeveloperListResponse {
-	data: unknown[];
+	data: Array<{ username: string }>;
 	meta: {
 		total: number;
 		page: number;
 		lastPage: number;
 	};
+}
+
+interface ValidationErrorResponse {
+	message?: string | string[];
 }
 
 describe('API e2e (real database)', () => {
@@ -73,14 +74,17 @@ describe('API e2e (real database)', () => {
 		expect(loginBody.access_token.length).toBeGreaterThan(0);
 	});
 
-	it('lists developers with the paginated { data, meta } shape', async () => {
+	it('lists the seeded developer with the paginated { data, meta } shape', async () => {
 		const response = await request(app.getHttpServer())
-			.get('/api/v1/developer')
+			.get('/api/v1/developer?location=Remote')
 			.expect(200);
 		const body = response.body as DeveloperListResponse;
 
 		expect(Array.isArray(body.data)).toBe(true);
-		expect(typeof body.meta.total).toBe('number');
+		expect(
+			body.data.some((developer) => developer.username === 'seed-developer'),
+		).toBe(true);
+		expect(body.meta.total).toBeGreaterThanOrEqual(1);
 		expect(body.meta.page).toBe(1);
 		expect(typeof body.meta.lastPage).toBe('number');
 	});
@@ -97,7 +101,7 @@ describe('API e2e (real database)', () => {
 			.post('/api/v1/auth/login')
 			.send({
 				email: E2E_SEED_DEVELOPER_EMAIL,
-				password: E2E_SEED_ADMIN_PASSWORD,
+				password: E2E_SEED_PASSWORD,
 			})
 			.expect(201);
 		const loginBody = loginResponse.body as TokenResponse;
@@ -110,14 +114,15 @@ describe('API e2e (real database)', () => {
 	});
 
 	it('rejects an unknown DTO field', async () => {
-		await request(app.getHttpServer())
+		const response = await request(app.getHttpServer())
 			.post('/api/v1/auth/register')
-			.send({
-				...registration,
-				email: `e2e-${suffix}-unknown@opencodex.test`,
-				username: `e2e-${suffix}-unknown`,
-				unexpected: true,
-			})
+			.send({ ...registration, unexpected: true })
 			.expect(400);
+		const body = response.body as ValidationErrorResponse;
+		const messages = Array.isArray(body.message) ? body.message : [];
+
+		expect(messages.some((message) => message.includes('unexpected'))).toBe(
+			true,
+		);
 	});
 });
