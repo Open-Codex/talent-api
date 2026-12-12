@@ -6,7 +6,7 @@ services:
       POSTGRES_PASSWORD: opencodex
       POSTGRES_DB: opencodex_test
     ports:
-      - '55432:5432'
+      - '127.0.0.1:55432:5432'
     tmpfs:
       - /var/lib/postgresql
     healthcheck:
