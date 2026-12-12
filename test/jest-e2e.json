@@ -8,5 +8,8 @@
 	"testRegex": ".e2e-spec.ts$",
 	"transform": {
 		"^.+\\.(t|j)s$": "ts-jest"
-	}
+	},
+	"globalSetup": "<rootDir>/test/global-setup.ts",
+	"setupFiles": ["<rootDir>/test/setup-env.ts"],
+	"testTimeout": 20000
 }

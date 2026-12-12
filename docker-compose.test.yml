@@ -1,0 +1,16 @@
+services:
+  postgres-test:
+    image: postgres:18-alpine
+    environment:
+      POSTGRES_USER: opencodex
+      POSTGRES_PASSWORD: opencodex
+      POSTGRES_DB: opencodex_test
+    ports:
+      - '55432:5432'
+    tmpfs:
+      - /var/lib/postgresql
+    healthcheck:
+      test: ['CMD-SHELL', 'pg_isready -U opencodex -d opencodex_test']
+      interval: 2s
+      timeout: 3s
+      retries: 15
