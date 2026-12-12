@@ -2,12 +2,22 @@ import 'dotenv/config';
 
 const TEST_DATABASE_ENV = 'TEST_DATABASE_URL';
 
+const DEFAULT_POSTGRES_PORT = '5432';
+const LOOPBACK_HOSTS = new Set(['localhost', '127.0.0.1', '::1', '[::1]']);
+
+/**
+ * Two spellings of the same database (implicit 5432, loopback aliases) must
+ * produce the same identity so the guard cannot be bypassed by formatting.
+ */
 function normalize(databaseUrl: string): string {
 	try {
 		const parsed = new URL(databaseUrl);
-		const database = parsed.pathname.replace(/^\//, '');
+		const database = parsed.pathname.replace(/^\/+|\/+$/g, '');
+		const hostname = parsed.hostname.toLowerCase();
+		const host = LOOPBACK_HOSTS.has(hostname) ? 'loopback' : hostname;
+		const port = parsed.port || DEFAULT_POSTGRES_PORT;
 
-		return `${parsed.hostname}:${parsed.port}/${database}`;
+		return `${host}:${port}/${database}`;
 	} catch {
 		return databaseUrl;
 	}
