@@ -1,7 +1,28 @@
 import type { INestApplication } from '@nestjs/common';
 import { ValidationPipe } from '@nestjs/common';
+import type { OpenAPIObject } from '@nestjs/swagger';
 import { DocumentBuilder, SwaggerModule } from '@nestjs/swagger';
 import helmet from 'helmet';
+
+/**
+ * Builds the OpenAPI document metadata shared by the runtime setup and the
+ * OpenAPI contract test.
+ */
+export function buildSwaggerConfig(): Omit<OpenAPIObject, 'paths'> {
+	return new DocumentBuilder()
+		.setTitle('OpenCodex Talent API')
+		.setDescription('Professional Developer Hub API')
+		.setVersion('1.0')
+		.addBearerAuth()
+		.build();
+}
+
+/**
+ * Generates the OpenAPI document from the application metadata.
+ */
+export function createOpenApiDocument(app: INestApplication): OpenAPIObject {
+	return SwaggerModule.createDocument(app, buildSwaggerConfig());
+}
 
 /**
  * Applies the production bootstrap configuration to an application instance.
@@ -40,14 +61,7 @@ export function configureApp(app: INestApplication): void {
 	/**
 	 * Swagger Setup
 	 */
-	const config = new DocumentBuilder()
-		.setTitle('OpenCodex Talent API')
-		.setDescription('Professional Developer Hub API')
-		.setVersion('1.0')
-		.addBearerAuth()
-		.build();
-
-	const document = SwaggerModule.createDocument(app, config);
+	const document = createOpenApiDocument(app);
 
 	SwaggerModule.setup('api/docs', app, document);
 }

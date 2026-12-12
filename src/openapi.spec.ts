@@ -1,0 +1,284 @@
+import type { INestApplication } from '@nestjs/common';
+import { Test } from '@nestjs/testing';
+import type {
+	OpenAPIObject,
+	OperationObject,
+	ReferenceObject,
+	ResponseObject,
+	SchemaObject,
+} from '@nestjs/swagger';
+import { AppModule } from './app.module';
+import { configureApp, createOpenApiDocument } from './app.setup';
+import { PrismaService } from './prisma/prisma.service';
+
+const HTTP_METHODS = ['get', 'post', 'put', 'patch', 'delete'] as const;
+
+const API_PREFIX = '/api/v1';
+
+const EXPECTED_OPERATIONS: Record<string, string> = {
+	[`GET ${API_PREFIX}`]: '200',
+	[`POST ${API_PREFIX}/auth/register`]: '201',
+	[`POST ${API_PREFIX}/auth/login`]: '201',
+	[`GET ${API_PREFIX}/developer`]: '200',
+	[`GET ${API_PREFIX}/developer/featured`]: '200',
+	[`GET ${API_PREFIX}/developer/{username}`]: '200',
+	[`PATCH ${API_PREFIX}/developer/me`]: '200',
+	[`POST ${API_PREFIX}/skill`]: '201',
+	[`GET ${API_PREFIX}/skill`]: '200',
+	[`POST ${API_PREFIX}/skill/me`]: '201',
+	[`POST ${API_PREFIX}/project`]: '201',
+	[`GET ${API_PREFIX}/project/me`]: '200',
+	[`GET ${API_PREFIX}/project/{id}`]: '200',
+	[`PATCH ${API_PREFIX}/project/{id}`]: '200',
+	[`DELETE ${API_PREFIX}/project/{id}`]: '200',
+	[`GET ${API_PREFIX}/cv`]: '200',
+	[`GET ${API_PREFIX}/cv/{id}`]: '200',
+	[`POST ${API_PREFIX}/cv`]: '201',
+	[`PATCH ${API_PREFIX}/cv/{id}`]: '200',
+	[`DELETE ${API_PREFIX}/cv/{id}`]: '200',
+};
+
+const EXPECTED_BODY_OPERATIONS = [
+	`POST ${API_PREFIX}/auth/register`,
+	`POST ${API_PREFIX}/auth/login`,
+	`PATCH ${API_PREFIX}/developer/me`,
+	`POST ${API_PREFIX}/skill`,
+	`POST ${API_PREFIX}/skill/me`,
+	`POST ${API_PREFIX}/project`,
+	`PATCH ${API_PREFIX}/project/{id}`,
+	`POST ${API_PREFIX}/cv`,
+	`PATCH ${API_PREFIX}/cv/{id}`,
+];
+
+const EXPECTED_SECURED_OPERATIONS = [
+	`PATCH ${API_PREFIX}/developer/me`,
+	`POST ${API_PREFIX}/skill`,
+	`POST ${API_PREFIX}/skill/me`,
+	`POST ${API_PREFIX}/project`,
+	`GET ${API_PREFIX}/project/me`,
+	`GET ${API_PREFIX}/project/{id}`,
+	`PATCH ${API_PREFIX}/project/{id}`,
+	`DELETE ${API_PREFIX}/project/{id}`,
+	`GET ${API_PREFIX}/cv`,
+	`GET ${API_PREFIX}/cv/{id}`,
+	`POST ${API_PREFIX}/cv`,
+	`PATCH ${API_PREFIX}/cv/{id}`,
+	`DELETE ${API_PREFIX}/cv/{id}`,
+];
+
+interface CollectedOperation {
+	key: string;
+	operation: OperationObject;
+}
+
+function collectOperations(document: OpenAPIObject): CollectedOperation[] {
+	const operations: CollectedOperation[] = [];
+
+	for (const [path, pathItem] of Object.entries(document.paths)) {
+		for (const method of HTTP_METHODS) {
+			const operation = pathItem[method];
+
+			if (operation) {
+				operations.push({ key: `${method.toUpperCase()} ${path}`, operation });
+			}
+		}
+	}
+
+	return operations;
+}
+
+function resolveSchema(
+	document: OpenAPIObject,
+	schema: SchemaObject | ReferenceObject,
+): SchemaObject {
+	if ('$ref' in schema) {
+		const prefix = '#/components/schemas/';
+		const name = schema.$ref.startsWith(prefix)
+			? schema.$ref.slice(prefix.length)
+			: '';
+		const resolved = document.components?.schemas?.[name];
+
+		if (!resolved) {
+			throw new Error(`Unresolved schema reference: ${schema.$ref}`);
+		}
+
+		return resolveSchema(document, resolved);
+	}
+
+	return schema;
+}
+
+function successResponses(
+	operation: OperationObject,
+): Array<[string, ResponseObject]> {
+	const responses: Array<[string, ResponseObject]> = [];
+
+	for (const [code, response] of Object.entries(operation.responses ?? {})) {
+		if (response && code.startsWith('2') && !('$ref' in response)) {
+			responses.push([code, response]);
+		}
+	}
+
+	return responses;
+}
+
+describe('OpenAPI document', () => {
+	let app: INestApplication;
+	let document: OpenAPIObject;
+
+	beforeAll(async () => {
+		const moduleRef = await Test.createTestingModule({
+			imports: [AppModule],
+		})
+			.overrideProvider(PrismaService)
+			.useValue({})
+			.compile();
+
+		app = moduleRef.createNestApplication();
+		configureApp(app);
+		document = createOpenApiDocument(app);
+	});
+
+	afterAll(async () => {
+		await app.close();
+	});
+
+	it('documents every API operation', () => {
+		const keys = collectOperations(document)
+			.map(({ key }) => key)
+			.sort();
+
+		expect(keys).toEqual(Object.keys(EXPECTED_OPERATIONS).sort());
+	});
+
+	it('gives every operation a summary and a unique operationId', () => {
+		const operations = collectOperations(document);
+		const operationIds = operations.map(
+			({ operation }) => operation.operationId,
+		);
+
+		for (const { key, operation } of operations) {
+			expect({ key, summary: typeof operation.summary }).toEqual({
+				key,
+				summary: 'string',
+			});
+			expect(operation.summary?.trim()).not.toBe('');
+			expect({ key, operationId: typeof operation.operationId }).toEqual({
+				key,
+				operationId: 'string',
+			});
+			expect(operation.operationId?.trim()).not.toBe('');
+		}
+
+		expect(new Set(operationIds).size).toBe(operationIds.length);
+	});
+
+	it('declares a success response for every operation', () => {
+		for (const { key, operation } of collectOperations(document)) {
+			const codes = successResponses(operation).map(([code]) => code);
+
+			expect({ key, hasSuccess: codes.length > 0 }).toEqual({
+				key,
+				hasSuccess: true,
+			});
+		}
+	});
+
+	it('documents the success status the handler returns', () => {
+		for (const { key, operation } of collectOperations(document)) {
+			const codes = successResponses(operation).map(([code]) => code);
+
+			expect({ key, codes }).toEqual({
+				key,
+				codes: [EXPECTED_OPERATIONS[key]],
+			});
+		}
+	});
+
+	it('documents exactly the operations that receive a request body', () => {
+		const withBody = collectOperations(document)
+			.filter(({ operation }) => operation.requestBody !== undefined)
+			.map(({ key }) => key)
+			.sort();
+
+		expect(withBody).toEqual([...EXPECTED_BODY_OPERATIONS].sort());
+	});
+
+	it('documents non-empty request body schemas', () => {
+		for (const { key, operation } of collectOperations(document)) {
+			const requestBody = operation.requestBody;
+
+			if (!requestBody || '$ref' in requestBody) {
+				continue;
+			}
+
+			for (const [mediaType, media] of Object.entries(requestBody.content)) {
+				const schema = media.schema
+					? resolveSchema(document, media.schema)
+					: undefined;
+
+				expect({
+					key,
+					mediaType,
+					hasProperties: Object.keys(schema?.properties ?? {}).length > 0,
+				}).toEqual({ key, mediaType, hasProperties: true });
+			}
+		}
+	});
+
+	it('documents non-empty success response schemas', () => {
+		for (const { key, operation } of collectOperations(document)) {
+			for (const [code, response] of successResponses(operation)) {
+				for (const [mediaType, media] of Object.entries(
+					response.content ?? {},
+				)) {
+					const schema = media.schema
+						? resolveSchema(document, media.schema)
+						: undefined;
+					const hasSchemaContent =
+						Object.keys(schema?.properties ?? {}).length > 0 ||
+						schema?.type !== undefined ||
+						schema?.items !== undefined;
+
+					expect({ key, code, mediaType, hasSchemaContent }).toEqual({
+						key,
+						code,
+						mediaType,
+						hasSchemaContent: true,
+					});
+				}
+			}
+		}
+	});
+
+	it('marks exactly the operations that require bearer authentication', () => {
+		const secured = collectOperations(document)
+			.filter(
+				({ operation }) =>
+					Array.isArray(operation.security) &&
+					operation.security.some(
+						(requirement) => requirement['bearer'] !== undefined,
+					),
+			)
+			.map(({ key }) => key)
+			.sort();
+
+		expect(secured).toEqual([...EXPECTED_SECURED_OPERATIONS].sort());
+	});
+
+	it('has no empty component schemas', () => {
+		const schemas = document.components?.schemas ?? {};
+		const names = Object.keys(schemas);
+
+		expect(names.length).toBeGreaterThan(0);
+
+		for (const [name, schema] of Object.entries(schemas)) {
+			const resolved = resolveSchema(document, schema);
+
+			expect({
+				name,
+				properties: Object.keys(resolved.properties ?? {}).length > 0,
+			}).toEqual({ name, properties: true });
+		}
+	});
+});

@@ -18,8 +18,17 @@ import {
 	ApiTags,
 	ApiBearerAuth,
 	ApiOperation,
-	ApiResponse,
+	ApiOkResponse,
+	ApiCreatedResponse,
+	ApiBadRequestResponse,
+	ApiUnauthorizedResponse,
+	ApiForbiddenResponse,
+	ApiNotFoundResponse,
+	ApiParam,
 } from '@nestjs/swagger';
+import { ErrorResponseDto } from 'src/common/dto/error-response.dto';
+import { MessageResponseDto } from 'src/common/dto/message-response.dto';
+import { ProjectResponseDto } from './dto/project-response.dto';
 
 @ApiTags('Project')
 @ApiBearerAuth()
@@ -29,7 +38,22 @@ export class ProjectController {
 	constructor(private readonly projectService: ProjectService) {}
 
 	@Post()
-	@ApiOperation({ summary: 'Create Project' })
+	@ApiOperation({
+		summary: 'Create a project',
+		operationId: 'createProject',
+	})
+	@ApiCreatedResponse({
+		description: 'Project created',
+		type: ProjectResponseDto,
+	})
+	@ApiBadRequestResponse({
+		description: 'Invalid payload',
+		type: ErrorResponseDto,
+	})
+	@ApiUnauthorizedResponse({
+		description: 'Missing or invalid token',
+		type: ErrorResponseDto,
+	})
 	create(
 		@CurrentUser() user: AuthenticatedUser,
 		@Body() dto: CreateProjectDto,
@@ -38,21 +62,80 @@ export class ProjectController {
 	}
 
 	@Get('me')
-	@ApiOperation({ summary: 'Get my projects' })
+	@ApiOperation({
+		summary: 'List the current developer projects',
+		operationId: 'listMyProjects',
+	})
+	@ApiOkResponse({
+		description: 'Projects owned by the authenticated developer',
+		type: [ProjectResponseDto],
+	})
+	@ApiUnauthorizedResponse({
+		description: 'Missing or invalid token',
+		type: ErrorResponseDto,
+	})
 	findMyProjects(@CurrentUser() user: AuthenticatedUser) {
 		return this.projectService.findMyProjects(user.userId);
 	}
 
 	@Get(':id')
-	@ApiOperation({ summary: 'Get Project public profile' })
-	@ApiResponse({ status: 200, description: 'Project profile' })
-	@ApiResponse({ status: 404, description: 'Project not found' })
+	@ApiOperation({
+		summary: 'Get a project public profile',
+		operationId: 'getProjectById',
+	})
+	@ApiParam({
+		name: 'id',
+		description: 'Project ID',
+		format: 'uuid',
+		example: '0190f3c2-8f2a-7c3e-9b1a-2d4e6f8a0b1c',
+	})
+	@ApiOkResponse({
+		description: 'Project profile',
+		type: ProjectResponseDto,
+	})
+	@ApiUnauthorizedResponse({
+		description: 'Missing or invalid token',
+		type: ErrorResponseDto,
+	})
+	@ApiNotFoundResponse({
+		description: 'Project not found',
+		type: ErrorResponseDto,
+	})
 	findByProjectId(@Param('id') id: string) {
 		return this.projectService.findByProjectId(id);
 	}
 
 	@Patch(':id')
-	@ApiOperation({ summary: 'Update Project' })
+	@ApiOperation({
+		summary: 'Update a project',
+		operationId: 'updateProject',
+	})
+	@ApiParam({
+		name: 'id',
+		description: 'Project ID',
+		format: 'uuid',
+		example: '0190f3c2-8f2a-7c3e-9b1a-2d4e6f8a0b1c',
+	})
+	@ApiOkResponse({
+		description: 'Updated project',
+		type: ProjectResponseDto,
+	})
+	@ApiBadRequestResponse({
+		description: 'Invalid payload',
+		type: ErrorResponseDto,
+	})
+	@ApiUnauthorizedResponse({
+		description: 'Missing or invalid token',
+		type: ErrorResponseDto,
+	})
+	@ApiForbiddenResponse({
+		description: 'Project belongs to another developer',
+		type: ErrorResponseDto,
+	})
+	@ApiNotFoundResponse({
+		description: 'Project not found',
+		type: ErrorResponseDto,
+	})
 	update(
 		@CurrentUser() user: AuthenticatedUser,
 		@Param('id') id: string,
@@ -62,7 +145,32 @@ export class ProjectController {
 	}
 
 	@Delete(':id')
-	@ApiOperation({ summary: 'Delete Project' })
+	@ApiOperation({
+		summary: 'Delete a project',
+		operationId: 'deleteProject',
+	})
+	@ApiParam({
+		name: 'id',
+		description: 'Project ID',
+		format: 'uuid',
+		example: '0190f3c2-8f2a-7c3e-9b1a-2d4e6f8a0b1c',
+	})
+	@ApiOkResponse({
+		description: 'Project deleted',
+		type: MessageResponseDto,
+	})
+	@ApiUnauthorizedResponse({
+		description: 'Missing or invalid token',
+		type: ErrorResponseDto,
+	})
+	@ApiForbiddenResponse({
+		description: 'Project belongs to another developer',
+		type: ErrorResponseDto,
+	})
+	@ApiNotFoundResponse({
+		description: 'Project not found',
+		type: ErrorResponseDto,
+	})
 	remove(@CurrentUser() user: AuthenticatedUser, @Param('id') id: string) {
 		return this.projectService.removeProject(user.userId, id);
 	}

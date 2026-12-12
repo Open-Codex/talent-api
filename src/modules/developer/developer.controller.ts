@@ -4,7 +4,12 @@ import {
 	ApiTags,
 	ApiOperation,
 	ApiBearerAuth,
-	ApiResponse,
+	ApiOkResponse,
+	ApiBadRequestResponse,
+	ApiUnauthorizedResponse,
+	ApiNotFoundResponse,
+	ApiParam,
+	ApiQuery,
 } from '@nestjs/swagger';
 import { Serialize } from 'src/common/interceptors/serialize.interceptor';
 import { DeveloperEntity } from './entities/developer.entity';
@@ -14,6 +19,13 @@ import { JwtAuthGuard } from 'src/common/guards/jwt-auth.guard';
 import { CurrentUser } from 'src/common/decorators/current-user.decorator';
 import type { AuthenticatedUser } from 'src/common/interfaces/authenticated-user.interface';
 import { UpdateDeveloperDto } from './dto/update-developer.dto';
+import {
+	DeveloperListResponseDto,
+	DeveloperOwnDto,
+	DeveloperProfileDto,
+	DeveloperSummaryDto,
+} from './dto/developer-response.dto';
+import { ErrorResponseDto } from 'src/common/dto/error-response.dto';
 
 @ApiTags('Developer')
 @Controller('developer')
@@ -22,23 +34,62 @@ export class DeveloperController {
 
 	@Get()
 	@Serialize(DeveloperEntity)
-	@ApiOperation({ summary: 'List Developers' })
+	@ApiOperation({
+		summary: 'List developers',
+		operationId: 'listDevelopers',
+	})
+	@ApiOkResponse({
+		description: 'Paginated list of public developer profiles',
+		type: DeveloperListResponseDto,
+	})
+	@ApiBadRequestResponse({
+		description: 'Invalid query parameters',
+		type: ErrorResponseDto,
+	})
 	findAll(@Query() query: QueryDeveloperDto) {
 		return this.developerService.findAll(query);
 	}
 
 	@Get('featured')
 	@Serialize(DeveloperEntity)
-	@ApiOperation({ summary: 'Get featured developers' })
+	@ApiOperation({
+		summary: 'Get featured developers',
+		operationId: 'listFeaturedDevelopers',
+	})
+	@ApiQuery({
+		name: 'limit',
+		required: false,
+		type: Number,
+		description: 'Maximum number of featured developers',
+		example: 6,
+	})
+	@ApiOkResponse({
+		description: 'Featured developers',
+		type: [DeveloperSummaryDto],
+	})
 	findFeatured(@Query('limit') limit?: string) {
 		return this.developerService.findFeatured(Number(limit) || 6);
 	}
 
 	@Get(':username')
 	@Serialize(DeveloperEntity)
-	@ApiOperation({ summary: 'Get Developer public profile' })
-	@ApiResponse({ status: 200, description: 'Developer profile' })
-	@ApiResponse({ status: 404, description: 'Developer not found' })
+	@ApiOperation({
+		summary: 'Get a developer public profile',
+		operationId: 'getDeveloperByUsername',
+	})
+	@ApiParam({
+		name: 'username',
+		description: 'Public username',
+		example: 'jane-doe',
+	})
+	@ApiOkResponse({
+		description: 'Developer public profile',
+		type: DeveloperProfileDto,
+	})
+	@ApiNotFoundResponse({
+		description: 'Developer not found',
+		type: ErrorResponseDto,
+	})
 	findByUsername(@Param('username') usernname: string) {
 		return this.developerService.findByUsername(usernname);
 	}
@@ -46,7 +97,22 @@ export class DeveloperController {
 	@Patch('me')
 	@UseGuards(JwtAuthGuard)
 	@ApiBearerAuth()
-	@ApiOperation({ summary: 'Update current Developer profile' })
+	@ApiOperation({
+		summary: 'Update the current developer profile',
+		operationId: 'updateMyDeveloper',
+	})
+	@ApiOkResponse({
+		description: 'Updated developer profile',
+		type: DeveloperOwnDto,
+	})
+	@ApiBadRequestResponse({
+		description: 'Invalid payload',
+		type: ErrorResponseDto,
+	})
+	@ApiUnauthorizedResponse({
+		description: 'Missing or invalid token',
+		type: ErrorResponseDto,
+	})
 	@Serialize(DeveloperEntity)
 	updateProfile(
 		@CurrentUser() user: AuthenticatedUser,
