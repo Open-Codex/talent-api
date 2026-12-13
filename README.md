@@ -180,7 +180,7 @@ Enums: `Seniority`, `SkillCategory`, `AvatarStyle`, `DeveloperStatus`, `UserRole
 
 ## Deployment
 
-Production runs on an Oracle Cloud VPS (1 GB) behind Cloudflare, with PM2 serving `dist/main.js` and pnpm for install/build. The versioned deploy and rollback procedure lives in the workspace runbook (`../RUNBOOK.md`). Health check: `GET /api/v1` returns a 200.
+Production runs on an Oracle Cloud VPS (1 GB) behind Cloudflare: nginx listens on 80/443 and proxies to the NestJS process on port 5000; PM2 serves `dist/main.js` and pnpm handles install/build. The versioned deploy and rollback procedure lives in the workspace runbook (`../RUNBOOK.md`). Health check: `GET /api/v1` returns a 200.
 
 ## Known limitations
 
