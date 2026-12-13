@@ -21,7 +21,7 @@ Internet
 Cloudflare (proxy + DNS, api.opencodex.app)
    │ HTTP
    ▼
-Oracle Cloud VPS (1 GB) ── PM2 ── node dist/main.js ── /api/v1, /api/docs
+Oracle Cloud VPS (1 GB) ── nginx :80/443 ── node :5000 (PM2) ── /api/v1, /api/docs
    │ Prisma 7 + @prisma/adapter-pg
    ▼
 Neon PostgreSQL 18.7
@@ -30,8 +30,9 @@ Neon PostgreSQL 18.7
 - The API listens on `PORT` (fallback `5000`).
 - PM2 keeps the process alive; the versioned deploy and rollback procedure lives in the
   workspace `../RUNBOOK.md`.
-- There is no health endpoint, no Docker and no reverse proxy on the VPS. Cloudflare is the
-  public entry point for `api.opencodex.app` (proxy + DNS).
+- nginx listens on 80/443 and proxies to the NestJS process on port 5000; Cloudflare is the
+  public entry point for `api.opencodex.app` (proxy + DNS). There is no Docker and no health
+  endpoint.
 
 ## 3. Stack
 
