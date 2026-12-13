@@ -24,25 +24,26 @@ The frontend is a separate repository: [Open-Codex/opencodex](https://github.com
 | Auth | `@nestjs/jwt` + `passport-jwt`, 7-day tokens |
 | Passwords | `bcrypt` (cost 10) |
 | Validation | `class-validator` + `class-transformer` |
-| Docs | Swagger / OpenAPI |
+| Docs | Swagger / OpenAPI at `/api/docs` |
 | Rate limiting | `@nestjs/throttler` |
-| Tests | Jest 30 + Supertest |
+| Tests | Jest 30 + Supertest; PostgreSQL 18 for e2e |
+| CI | GitHub Actions: lint, typecheck, build, unit tests, e2e and OpenAPI export |
 
 ## Requirements
 
-- **Node.js `^20.19 || ^22.12 || >=24`** (Prisma 7 requirement; NestJS 11 needs `>=20`).
-- **pnpm 11** (the repository currently tracks both `pnpm-lock.yaml` and `package-lock.json`; the installed workspace uses pnpm).
-- PostgreSQL 18 if you rely on the `uuidv7()` migration function.
+- **Node.js `^20.19 || ^22.12 || >=24`** (Prisma 7 requirement; NestJS 11 needs `>=20`). CI uses Node 24.
+- **pnpm `11.22.0`** (`packageManager` pins it). `pnpm-lock.yaml` is the only tracked lockfile.
+- **PostgreSQL 17 or newer** for local development (verified on 17 and 18); production runs Neon with PostgreSQL 18.7. The migration baseline does not depend on a database-side `uuidv7()` default.
 
 ## Getting started
 
 ```bash
 git clone https://github.com/Open-Codex/talent-api.git
 cd talent-api
-pnpm install
+pnpm install --frozen-lockfile
 ```
 
-Create `.env`:
+Create `.env` from `.env.example`:
 
 ```env
 DATABASE_URL="postgresql://user:password@host:5432/opencodex_talent?schema=public"
@@ -52,29 +53,25 @@ PORT=5000
 
 > The variable is `JWT_SECRET_KEY`, not `JWT_SECRET`. Older docs used the wrong name and authentication silently failed.
 
-Generate the Prisma client and prepare the schema:
+Generate the Prisma client, apply the committed migrations and start the API:
 
 ```bash
-pnpm exec prisma generate
-pnpm exec prisma migrate dev
-```
-
-Start the API:
-
-```bash
+pnpm prisma:generate
+pnpm prisma:deploy
 pnpm start:dev
 ```
 
 - API base: `http://localhost:5000/api/v1`
 - Swagger UI: `http://localhost:5000/api/docs`
+- OpenAPI JSON: `http://localhost:5000/api/docs-json`
 
-### Migration notes
+`pnpm prisma:migrate` (`prisma migrate dev`) is for creating new migrations against a local database you can reset. Never use `prisma db push` against shared or production data.
 
-`prisma migrate deploy` works from an empty database: the committed history is a baseline (`0_init`) plus `20261211130000_drop_uuidv7_defaults`.
+### Migration baseline
 
-Do **not** use `prisma db push` against shared or production data. That is how the drift appeared. For an existing database, baseline the migrations before adding new ones.
+`prisma migrate deploy` works from an empty database: the committed history is `0_init` plus `20261211130000_drop_uuidv7_defaults`. Prisma generates UUIDv7 ids with `uuid(7)`; the schema has no database-side `uuidv7()` default, so a fresh database does not need PostgreSQL 18. Existing databases were baselined with `prisma migrate resolve --applied 0_init` (ROADMAP Step 6).
 
-## Seed data and test database
+### Seed data
 
 `pnpm db:seed` is idempotent and inserts:
 
@@ -82,43 +79,51 @@ Do **not** use `prisma db push` against shared or production data. That is how t
 - the base skills catalogue;
 - a test developer (`developer@opencodex.test`, username `seed-developer`) with skills and projects.
 
-Both seeded accounts authenticate with the `SEED_ADMIN_PASSWORD` value. Set `SEED_ADMIN_EMAIL` and `SEED_ADMIN_PASSWORD` in `.env` (or export them) before running the seed; without them it fails fast. The script refuses to run when `NODE_ENV=production` and never runs automatically.
+Both seeded accounts authenticate with the `SEED_ADMIN_PASSWORD` value. Set both variables in `.env` (or export them) before running the seed; without them it fails before writing. The script refuses to run when `NODE_ENV=production` and never runs automatically.
 
-`TEST_DATABASE_URL` is only a place to keep the test branch connection string: the Prisma and seed commands read `DATABASE_URL`, so pass it explicitly when targeting the test database (for example `DATABASE_URL="$TEST_DATABASE_URL" pnpm db:seed`).
+### Test database
 
-Use a database that is not the `dev` branch or production. Two options:
+`TEST_DATABASE_URL` points at an isolated database used only by the e2e suite. It must **differ** from `DATABASE_URL`; the harness fails closed otherwise.
+
+Two options:
 
 **Docker (PostgreSQL 18):**
 
 ```bash
-docker run -d --name opencodex-test-db \
-  -e POSTGRES_USER=opencodex \
-  -e POSTGRES_PASSWORD=opencodex \
-  -e POSTGRES_DB=opencodex_test \
-  -p 55432:5432 postgres:18-alpine
+pnpm test:e2e:db:up   # disposable container on 127.0.0.1:55432, data on tmpfs
 
-export DATABASE_URL="postgresql://opencodex:opencodex@localhost:55432/opencodex_test"
-pnpm prisma:deploy
-pnpm db:seed # requires SEED_ADMIN_EMAIL/SEED_ADMIN_PASSWORD in .env
-pnpm db:seed # the second run must not duplicate data
+# .env
+# DATABASE_URL=<your development database>
+# TEST_DATABASE_URL="postgresql://opencodex:opencodex@127.0.0.1:55432/opencodex_test"
+
+pnpm test:e2e         # global setup applies migrations and seeds the test database
+pnpm test:e2e:db:down # removes the container and discards its data
 ```
 
-**Neon branch:** create a branch that is not `dev` or production (the `testing` branch is reserved for this), run the commands with `DATABASE_URL` set to that branch (for example from `TEST_DATABASE_URL`), then `pnpm prisma:deploy && pnpm db:seed`.
+**Neon branch:** create a branch that is not `dev` or production (the `testing` branch is reserved for this), and set `TEST_DATABASE_URL` to that branch. Never point `TEST_DATABASE_URL` at dev or production.
 
 ## Scripts
 
 | Script | Description |
 |---|---|
 | `pnpm start:dev` | Watch mode |
-| `pnpm build` | `nest build` |
-| `pnpm start:prod` | **Broken**: points to `dist/main`, build emits `dist/src/main.js` (R-T05) |
-| `pnpm lint` | ESLint with `--fix` |
+| `pnpm build` | `nest build`, emits `dist/main.js` |
+| `pnpm start:prod` | `node dist/main`; run `pnpm build` first |
+| `pnpm lint` | ESLint, check only |
+| `pnpm lint:fix` | ESLint with `--fix` |
 | `pnpm format` | Prettier |
-| `pnpm test` | Jest unit specs (partly non-functional, see below) |
-| `pnpm test:e2e` | E2E suite (only `GET /` today) |
-| `pnpm db:seed` | Idempotent seed for test and development databases |
-
-Database scripts: `pnpm prisma:generate`, `pnpm prisma:migrate`, `pnpm prisma:deploy` and `pnpm db:seed`.
+| `pnpm typecheck` | `tsc -p tsconfig.json --noEmit` |
+| `pnpm test` | Jest unit specs, database-free |
+| `pnpm test:watch` | Jest in watch mode |
+| `pnpm test:cov` | Jest with coverage |
+| `pnpm test:e2e` | E2E suite against `TEST_DATABASE_URL` |
+| `pnpm test:e2e:db:up` | Start the disposable PostgreSQL container |
+| `pnpm test:e2e:db:down` | Remove the container and discard its data |
+| `pnpm prisma:generate` | Generate the Prisma client |
+| `pnpm prisma:migrate` | `prisma migrate dev` (local only) |
+| `pnpm prisma:deploy` | `prisma migrate deploy` |
+| `pnpm db:seed` | Idempotent seed for development and test databases |
+| `pnpm openapi:export` | Write `openapi.json` from the compiled `dist/` (run `pnpm build` first) |
 
 ## API surface
 
@@ -127,10 +132,10 @@ Global prefix: `/api/v1`. All routes below are relative to it.
 | Method | Path | Auth | Description |
 |---|---|---|---|
 | GET | `/` | Public | Health-ish “Hello World” |
-| POST | `/auth/register` | Public | Create developer, returns `{ access_token }` |
-| POST | `/auth/login` | Public | Returns `{ access_token }` |
+| POST | `/auth/register` | Public | Create developer, returns `{ access_token }` (201) |
+| POST | `/auth/login` | Public | Returns `{ access_token }` (201 today; 200 planned in B-API-09) |
 | GET | `/developer` | Public | Paginated directory (`page`, `limit` ≤ 50, `stack`, `location`, `seniority`, `status`, `role`) |
-| GET | `/developer/featured` | Public | Featured profiles (`limit` unvalidated) |
+| GET | `/developer/featured` | Public | Featured profiles (`limit` not validated yet) |
 | GET | `/developer/:username` | Public | Profile with skills and projects |
 | PATCH | `/developer/me` | JWT | Update own profile |
 | GET | `/skill` | Public | Full skill catalogue |
@@ -165,31 +170,54 @@ Enums: `Seniority`, `SkillCategory`, `AvatarStyle`, `DeveloperStatus`, `UserRole
 
 `role` (job title, free text) and `systemRole` (permission role) are different things. Do not conflate them.
 
-## Testing reality
+## Testing and CI
 
-Observed on 2026-12-10 with `npx jest --runInBand`: **8 of 10 suites fail, 2 pass (2 tests)**. The failures are module resolution (services import `src/prisma/prisma.service` while Jest uses `rootDir: src`), not assertion failures.
+- `pnpm test` runs 9 Jest suites: **34 passing tests and 2 `it.todo`** (verified 2026-12-13). Auth service, guards, JWT strategy and the developer/project/skill domain services run with hand-rolled Prisma mocks; no database is needed. The two todos track mixed-case skill duplicates (#59) and the non-transactional skill replacement (B-API-08 / Step 28).
+- `pnpm test:e2e` boots the real `AppModule` through `configureApp` and covers register/login, `GET /developer`, the 401 on `PATCH /developer/me`, the 403 on `POST /skill` as a normal user and the 400 for an unknown DTO field. It applies migrations and seeds the disposable database before the suite.
+- The e2e harness refuses to run without `TEST_DATABASE_URL`, with `NODE_ENV=production`, when `TEST_DATABASE_URL` resolves to the same database as `DATABASE_URL`, or when a spec contains a focused test (`.only`/`fit`/`fdescribe`).
+- `pnpm openapi:export` writes `openapi.json` from the compiled build and fails if the document exposes `passwordHash`.
+- CI (`.github/workflows/ci.yml`) runs on every pull request and on pushes to `dev`/`main`: frozen install, Prisma generate, migrate deploy on a fresh database, lint, typecheck, build, unit tests, e2e against a PostgreSQL 18 service container, and the OpenAPI artifact. The required check is `Lint, build, unit tests and e2e`.
 
-- The e2e suite only checks `GET /` returns `"Hello World!"`, without the global prefix or a test database.
-- There is no CI workflow.
+## Deployment
 
-Do not assume the suite proves behavior. Critical paths (register, login, guards, DTO validation) need real tests.
+Production runs on an Oracle Cloud VPS (1 GB) behind Cloudflare, with PM2 serving `dist/main.js` and pnpm for install/build. The versioned deploy and rollback procedure lives in the workspace runbook (`../RUNBOOK.md`). Health check: `GET /api/v1` returns a 200.
+
+## Known limitations
+
+Tracked in the roadmap and detailed in [`ARCHITECTURE.md`](./ARCHITECTURE.md):
+
+| Area | Current behavior | Tracked as |
+|---|---|---|
+| Own profile | `PATCH /developer/me` rejects `avatarStyle`, so the frontend profile save returns 400 | B-API-01 / Step 20 |
+| Own profile | No `GET /developer/me`; the frontend scans the first 50 developers | B-API-02 / Step 21 |
+| Public profile | `GET /developer/:username` exposes `email` | B-API-03 / Step 23 |
+| Rate limit | `ttl` is in milliseconds: `ttl: 60` means 20 requests per 60 ms | B-API-04 / Step 24 |
+| CORS | Origins are hardcoded to `https://opencodex.app` and `https://cv.opencodex.app`; `localhost` is blocked | B-API-05 / Step 25 |
+| Featured | `GET /developer/featured` does not validate `limit` | B-API-06 / Step 26 |
+| Projects | `PATCH`/`DELETE /project/:id` with a malformed UUID returns 500 | B-API-07 / Step 27 |
+| Skills | `POST /skill/me` replaces skills without a transaction | B-API-08 / Step 28 |
+| Validation | Bio, URLs and names lack `MaxLength`/`IsUrl`/`IsNotEmpty` | B-API-10 / Step 29 |
+| Errors | No global exception filter | B-API-11 / Step 30 |
+| Login | Returns 201 instead of 200 | B-API-09 / Step 31 |
+| CV | `Cv` model has no API | Fase 2 / Step 50 |
 
 ## Security notes
 
-- Never expose `email` or `passwordHash` in public responses. The current `GET /developer/:username` still exposes `email` (see `../architecture.md` §7.2).
-- `@nestjs/throttler` `ttl` is in **milliseconds**: the current `ttl: 60` means 20 requests per 60 ms, effectively no limit.
-- CORS only allows `https://opencodex.app`; local development needs an explicit `localhost` origin.
+- Never expose `email` or `passwordHash` in public responses. The current `GET /developer/:username` still exposes `email` (see the limitation table above).
+- `@nestjs/throttler` `ttl` is in **milliseconds**: the current `ttl: 60` means 20 requests per 60 ms, effectively no limit. Use `seconds()`/`minutes()` when fixing it.
+- CORS is hardcoded to the production origins; local development needs an explicit `localhost` origin (B-API-05).
 - Swagger is publicly reachable in production; do not document internal-only endpoints or secrets.
+- `.env` is untracked. Use `.env.example` for key names only and never commit real credentials.
 
 ## Related docs
 
+- API architecture: [`ARCHITECTURE.md`](./ARCHITECTURE.md)
 - Product: [`../OPENCODEX.md`](../OPENCODEX.md)
-- Architecture: [`../architecture.md`](../architecture.md)
+- System architecture: [`../architecture.md`](../architecture.md)
 - Roadmap: [`../ROADMAP.md`](../ROADMAP.md)
+- Deploy and rollback: [`../RUNBOOK.md`](../RUNBOOK.md)
 - Agent instructions: [`AGENTS.md`](./AGENTS.md)
 
 ## License
 
 Apache License 2.0. See [`LICENSE`](./LICENSE).
-
-> Note: `package.json` still declares `"license": "UNLICENSED"`. The `LICENSE` file is authoritative; aligning the metadata is tracked in the roadmap (R-X04).

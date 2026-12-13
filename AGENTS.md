@@ -27,6 +27,7 @@ pnpm prisma:generate
 pnpm prisma:migrate
 pnpm prisma:deploy
 pnpm db:seed
+pnpm openapi:export   # requires pnpm build first; writes openapi.json
 ```
 
 `pnpm start:prod` runs `node dist/main.js` (ROADMAP Step 2); run `pnpm build` first.
@@ -37,7 +38,8 @@ pnpm db:seed
 
 | Path | Purpose |
 |---|---|
-| `src/main.ts` | Bootstrap: prefix, CORS, helmet, validation pipe, Swagger, port |
+| `src/main.ts` | Thin bootstrap: creates the app, calls `configureApp`, listens on `PORT` |
+| `src/app.setup.ts` | Shared wiring: prefix, CORS, helmet, validation pipe, Swagger (reused by e2e) |
 | `src/app.module.ts` | Root wiring + throttler guard |
 | `src/modules/auth/` | Register, login, JWT strategy |
 | `src/modules/developer/` | Public directory/profile, own-profile update |
@@ -58,7 +60,7 @@ Empty files that are placeholders, not features: `src/config/configuration.ts`, 
 - Password hashes never leave the service. Public serializers must not expose `email`; do not copy the current `DeveloperEntity` pattern.
 - Prisma access lives in services, never in controllers.
 - Use `prisma.$transaction` when a write spans more than one statement (e.g. replacing skills).
-- Swagger: add `@ApiProperty` / `@ApiOperation` to new or changed DTOs and routes. The project has no Swagger CLI plugin, so decorators are the only source of schemas.
+- Swagger: add `@ApiProperty` / `@ApiOperation` to new or changed DTOs and routes. The CLI plugin is enabled in `nest-cli.json` (`classValidatorShim` + `classTransformerShim`), so it fills the schema from decorators and types; keep decorators explicit for enums, examples and optional fields.
 - Return the existing shapes: paginated lists are `{ data, meta: { total, page, lastPage } }`; delete/assign operations return `{ message }`.
 
 ## Prisma workflow (read before touching the schema)
@@ -66,7 +68,7 @@ Empty files that are placeholders, not features: `src/config/configuration.ts`, 
 1. Edit `prisma/schema.prisma`.
 2. `pnpm prisma:generate`.
 3. Create a migration with `pnpm prisma:migrate --name <name>` **only** on a local/dev database you can reset.
-4. Never use `prisma db push` against shared or production data. The README currently suggests it; that is how the current drift happened.
+4. Never use `prisma db push` against shared or production data. The committed baseline (`0_init` + `drop_uuidv7_defaults`) is the source of truth.
 
 Migrations (ROADMAP Step 6): the history is baselined with `0_init` and
 `20261211130000_drop_uuidv7_defaults`; `migrate deploy` from an empty database
@@ -84,12 +86,12 @@ Known schema problems:
 - Login must return the same error for unknown email and wrong password (it currently does).
 - Public profile responses must exclude `email` and `passwordHash`.
 - Rate limiting is misconfigured: `ttl` in `@nestjs/throttler` 6 is **milliseconds**, so `ttl: 60` means 20 requests per 60 ms. If you touch it, use `seconds()`/`minutes()` helpers.
-- CORS only allows `https://opencodex.app`; local development needs `localhost`.
+- CORS only allows `https://opencodex.app` and `https://cv.opencodex.app`; local development needs `localhost` (tracked as B-API-05).
 - Swagger is publicly reachable in production. Do not add secrets or internal-only routes to it without deciding exposure.
 
 ## Testing reality
 
-Updated 2026-12-11 (ROADMAP Step 11): `pnpm test` is green with **8 suites, 25 passing tests and 2 todos**. `auth.service.spec.ts` covers register/login with hand-rolled Prisma and Jwt mocks (real bcrypt); `roles.guard.spec.ts` covers the role gate; `jwt.strategy.spec.ts` covers the payload mapping; `developer.service.spec.ts`, `project.service.spec.ts` and `skill.service.spec.ts` cover the domain services (filters, pagination, ownership, duplicate and missing records) with mocked Prisma. The two todos document known gaps: mixed-case duplicate skills (issue #59) and non-transactional skill replacement (B-API-08 / Step 28). Unit tests stay database-free: mock `PrismaService`; only the e2e suite uses the test database.
+Updated 2026-12-13: `pnpm test` is green with **9 suites, 34 passing tests and 2 todos**. `auth.service.spec.ts` covers register/login with hand-rolled Prisma and Jwt mocks (real bcrypt); `roles.guard.spec.ts` covers the role gate; `jwt.strategy.spec.ts` covers the payload mapping; `developer.service.spec.ts`, `project.service.spec.ts` and `skill.service.spec.ts` cover the domain services (filters, pagination, ownership, duplicate and missing records) with mocked Prisma; `openapi.spec.ts` validates the generated contract (paths, unique operationIds, non-empty schemas, bearer metadata). The two todos document known gaps: mixed-case duplicate skills (issue #59) and non-transactional skill replacement (B-API-08 / Step 28). Unit tests stay database-free: mock `PrismaService`; only the e2e suite uses the test database.
 
 - `pnpm test:e2e` boots the real `AppModule` through `configureApp` (the same prefix, `ValidationPipe`, CORS, helmet and Swagger wiring as `main.ts`) and covers register/login, `GET /developer`, the 401 on `PATCH /developer/me`, the 403 on `POST /skill` as a normal user and the 400 for an unknown DTO field.
 - The e2e harness refuses to run unless `TEST_DATABASE_URL` is set, differs from `DATABASE_URL`, `NODE_ENV` is not `production`, and no e2e spec contains a focused test (`.only`/`fit`/`fdescribe`). `test/global-setup.ts` applies migrations and runs the idempotent seed before the suite; `test/setup-env.ts` re-applies the URL inside every worker.
