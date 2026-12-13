@@ -1,0 +1,222 @@
+# Architecture — OpenCodex Talent API
+
+Repo-scoped architecture of the REST API behind OpenCodex Talent Hub. Verified against
+the code on **2026-12-13**; it describes the system as it is today, not the target state.
+Product scope, the cross-repo contract and the evolution plan live in the workspace docs
+(`../OPENCODEX.md`, `../architecture.md`, `../ROADMAP.md`).
+
+## 1. Role in the system
+
+The frontend (`Open-Codex/opencodex`, Next.js on Vercel) consumes this API over HTTPS.
+This repository owns authentication, data persistence and validation; it does not render
+UI and has no shared type package with the frontend. The contract is the OpenAPI document
+served at `/api/docs`, and every contract change lands here first.
+
+## 2. Runtime topology
+
+```text
+Internet
+   │
+   ▼
+Cloudflare (proxy + DNS, api.opencodex.app)
+   │ HTTP
+   ▼
+Oracle Cloud VPS (1 GB) ── PM2 ── node dist/main.js ── /api/v1, /api/docs
+   │ Prisma 7 + @prisma/adapter-pg
+   ▼
+Neon PostgreSQL 18.7
+```
+
+- The API listens on `PORT` (fallback `5000`).
+- PM2 keeps the process alive; the versioned deploy and rollback procedure lives in the
+  workspace `../RUNBOOK.md`.
+- There is no health endpoint, no Docker and no reverse proxy on the VPS. Cloudflare is the
+  public entry point for `api.opencodex.app` (proxy + DNS).
+
+## 3. Stack
+
+| Element | Value |
+|---|---|
+| Framework | NestJS 11 (Express adapter) |
+| Language | TypeScript 5, strict |
+| ORM | Prisma 7 with `@prisma/adapter-pg` |
+| Database | PostgreSQL 17+ (Neon 18.7 in production) |
+| Auth | `@nestjs/jwt` + `passport-jwt`, HS256, 7-day tokens |
+| Hashing | `bcrypt`, cost 10 |
+| Validation | `class-validator` + `class-transformer` |
+| Documentation | `@nestjs/swagger` with the CLI plugin enabled |
+| Rate limiting | `@nestjs/throttler` 6 |
+| Tests | Jest 30 + Supertest; PostgreSQL 18 for e2e |
+| Runtime | Node `^20.19 \|\| ^22.12 \|\| >=24`; pnpm 11.22.0 |
+
+## 4. Bootstrap and global configuration
+
+`src/main.ts` is intentionally thin: it creates the Nest application, calls
+`configureApp(app)` and listens on `PORT`. `src/app.setup.ts` owns the shared wiring and
+is reused by the e2e harness so tests exercise production behavior:
+
+- Global prefix `api/v1`.
+- CORS with `origin: ['https://opencodex.app', 'https://cv.opencodex.app']` and
+  `credentials: true`. Local development origins are not allowed yet (ROADMAP B-API-05).
+- `helmet` with `crossOriginResourcePolicy: 'cross-origin'`.
+- `ValidationPipe({ whitelist: true, forbidNonWhitelisted: true, transform: true })`:
+  an undeclared field is a 400, not silently ignored.
+- Swagger UI at `api/docs`, generated with `buildSwaggerConfig()` and
+  `createOpenApiDocument()`. Bearer auth is declared. Swagger is public in production.
+
+There is no environment validation: `src/config/configuration.ts` and
+`src/config/env.validation.ts` are empty placeholders. A missing `DATABASE_URL` or
+`JWT_SECRET_KEY` fails on the first request, not at boot.
+
+## 5. Modules
+
+| Module | Responsibility |
+|---|---|
+| `auth` | Register, login, JWT issuance, Passport strategy |
+| `developer` | Public directory, public profile, own-profile update |
+| `skill` | Public catalogue, admin creation, self-assignment |
+| `project` | Authenticated project CRUD |
+| `prisma` | Global `PrismaService` using `PrismaPg` |
+| `app` | “Hello World” at `GET /api/v1` |
+
+There are no `admin`, `users`, `cv`, `health` or public project modules. Prisma access
+lives in services, never in controllers; guards are applied per route.
+
+## 6. HTTP surface
+
+All routes are relative to `/api/v1`.
+
+| Method | Path | Auth | Notes |
+|---|---|---|---|
+| GET | `/` | Public | Hello World; used as a liveness probe |
+| POST | `/auth/register` | Public | 201, returns `{ access_token }` |
+| POST | `/auth/login` | Public | 201 today; 200 planned (B-API-09) |
+| GET | `/developer` | Public | `page`, `limit` 1–50, `stack` CSV, `location`, `seniority`, `status`, `role` |
+| GET | `/developer/featured` | Public | `limit` not validated yet |
+| GET | `/developer/:username` | Public | Skills and projects included; exposes `email` until B-API-03 |
+| PATCH | `/developer/me` | JWT | Rejects `avatarStyle`/`avatarSeed` until B-API-01 |
+| GET | `/skill` | Public | Full catalogue |
+| POST | `/skill` | JWT + `ADMIN` | Creates a skill |
+| POST | `/skill/me` | JWT | Replaces all own skills; not transactional until B-API-08 |
+| POST | `/project` | JWT | Creates a project |
+| GET | `/project/me` | JWT | Own projects |
+| PATCH | `/project/:id` | JWT + owner | Two-step ownership check, then update |
+| DELETE | `/project/:id` | JWT + owner | Two-step ownership check, then delete |
+
+Paginated responses are `{ data, meta: { total, page, lastPage } }`. Delete and assign
+operations return `{ message }`. Errors are Nest’s default `{ statusCode, message, error }`
+shape; there is no global exception filter yet (B-API-11).
+
+## 7. Authentication and authorization
+
+- Passwords are hashed with bcrypt (cost 10) and never leave the service.
+- `POST /auth/register` always creates a `USER`; it cannot set `systemRole`.
+- Login returns the same error for unknown email and wrong password.
+- JWT payload: `{ sub, email, systemRole }`, signed with `JWT_SECRET_KEY`, valid 7 days.
+- There is no global auth guard: an endpoint is public unless it declares
+  `@UseGuards(JwtAuthGuard)`. Admin routes add `@Roles('ADMIN')` and `RolesGuard`.
+- The frontend stores the token in `localStorage`; the API has no refresh, revocation or
+  logout endpoint.
+
+## 8. Data model
+
+| Model | Key fields | Relations |
+|---|---|---|
+| `Developer` | UUIDv7 `id`, unique `email`/`username`, `passwordHash`, `role` (free text), `seniority`, `experienceYears`, `avatarStyle`, `avatarSeed`, `status`, `featured`, `systemRole`, `bio` (500), `readme`, social URLs | 1-N `Project`, 1-N `Cv`, N-M `Skill` through `DeveloperSkill` |
+| `Skill` | UUIDv7 `id`, unique `name`, `category` | N-M `Developer` |
+| `DeveloperSkill` | Composite PK `(developerId, skillId)` | Cascades on both FKs |
+| `Project` | UUIDv7 `id`, `developerId`, `title`, `description`, `repoUrl`, `productionUrl` | Cascades from `Developer` |
+| `Cv` | UUIDv7 `id`, `developerId`, `title`, `content`, `isDefault` | Model only; no module or endpoint |
+
+Enums: `Seniority`, `SkillCategory`, `AvatarStyle`, `DeveloperStatus`, `UserRole`.
+`role` (job title) and `systemRole` (permissions) are different fields.
+
+### Migrations
+
+The history is baselined: `0_init` plus `20261211130000_drop_uuidv7_defaults`. Prisma
+generates UUIDv7 ids with `uuid(7)`; the schema has no database-side `uuidv7()` default.
+`prisma migrate deploy` was verified from an empty database on PostgreSQL 17 and 18.
+Existing databases were baselined with `prisma migrate resolve --applied 0_init` after
+removing the four legacy `_prisma_migrations` rows. Never use `prisma db push` against
+shared or production data.
+
+### Seed
+
+`prisma/seed.ts` is idempotent (`upsert`), refuses to run with `NODE_ENV=production`, and
+needs `SEED_ADMIN_EMAIL`/`SEED_ADMIN_PASSWORD`. It seeds an admin, the base skill
+catalogue and a test developer. The e2e global setup supplies its own fixture credentials
+and runs the seed against the disposable test database.
+
+## 9. Testing and CI
+
+- **Unit tests (`pnpm test`):** 9 suites, 34 passing tests and 2 `it.todo`, database-free.
+  `auth.service.spec.ts` covers register/login with hand-rolled Prisma and JWT mocks and
+  real bcrypt; `roles.guard.spec.ts` and `jwt.strategy.spec.ts` cover the auth building
+  blocks; `developer.service.spec.ts`, `project.service.spec.ts` and
+  `skill.service.spec.ts` cover filters, pagination, ownership, duplicates and missing
+  records. `app.controller.spec.ts` covers the hello response;
+  `prisma.service.spec.ts` is a smoke test; `openapi.spec.ts` validates the contract
+  (paths, unique `operationId`s, non-empty schemas, bearer metadata).
+- **The two todos are debt:** mixed-case skill duplicates (issue #59) and the
+  non-transactional skill replacement (B-API-08 / Step 28).
+- **E2E (`pnpm test:e2e`):** boots the real `AppModule` through `configureApp` and covers
+  register/login, `GET /developer`, the 401 on `PATCH /developer/me`, the 403 on
+  `POST /skill` as a normal user and the 400 for an unknown DTO field. `test/global-setup.ts`
+  applies migrations and seeds the database; the harness fails closed without
+  `TEST_DATABASE_URL`, with `NODE_ENV=production`, when it resolves to the same database as
+  `DATABASE_URL`, or when a spec contains a focused test.
+- **Disposable database:** `docker-compose.test.yml` runs PostgreSQL 18 on
+  `127.0.0.1:55432` with tmpfs data; `pnpm test:e2e:db:up|down` manage it.
+- **OpenAPI artifact:** `scripts/export-openapi.js` loads the compiled `dist/`, fails if
+  the document exposes `passwordHash`, and writes `openapi.json`.
+- **CI:** `.github/workflows/ci.yml` runs on `pull_request` and push to `dev`/`main` with
+  Node 24 and pnpm cached, against a PostgreSQL 18 service container. Steps: frozen
+  install → Prisma generate → create the second database → migrate deploy → lint →
+  typecheck → build → OpenAPI export → unit tests → e2e. The required check is
+  `Lint, build, unit tests and e2e`.
+
+## 10. Operations
+
+- **Build:** `pnpm build` (`nest build`) emits `dist/main.js`. `tsconfig.build.json`
+  excludes `prisma.config.ts` and `prisma/seed.ts` on purpose.
+- **Run:** `pnpm start:prod` runs `node dist/main`; PM2 wraps it on the VPS.
+- **Migrations:** `pnpm prisma:deploy` in the deploy sequence; `prisma migrate dev` only
+  on local databases you can reset.
+- **Environment:** `DATABASE_URL`, `JWT_SECRET_KEY`, `PORT`; `SEED_ADMIN_*` only for
+  development/test seeding; `TEST_DATABASE_URL` for e2e. `.env` is untracked.
+- **Deploy and rollback:** see the workspace `../RUNBOOK.md`. Current limitation: no
+  health endpoint and no versioned PM2 ecosystem file.
+
+## 11. Conventions and invariants
+
+- One module per domain: controller + service + DTOs, optional entity.
+- Every input goes through a DTO with `class-validator`; the global pipe rejects unknown
+  fields with 400.
+- Public serializers must not expose `email` or `passwordHash`. Do not copy the current
+  `DeveloperEntity` pattern for new public endpoints.
+- Multi-statement writes belong in `prisma.$transaction`.
+- Add `@ApiProperty`/`@ApiOperation` to new or changed DTOs and routes; the CLI plugin
+  fills the rest of the schema.
+- Keep pnpm as the only package manager and `pnpm-lock.yaml` as the single lockfile.
+- Before branching, sync `dev` with `main`; `dev` must contain `main` (standing rule so
+  repository-wide files such as `AGENTS.md` are not lost).
+
+## 12. Known debt
+
+See the limitation table in [`README.md`](./README.md#known-limitations) for the full
+list with roadmap IDs. Structural debt worth calling out:
+
+- `Project.developerId` and `Cv.developerId` have no indexes.
+- No environment validation and no global exception filter.
+- Swagger is publicly exposed in production.
+- The rate limit is effectively disabled (`ttl` in milliseconds).
+- `GET /developer/:username` uses a wide `include` and filters `passwordHash` only at
+  serialization time.
+
+## 13. References
+
+- Repo workflow: [`CONTRIBUTING.md`](./CONTRIBUTING.md)
+- Repo README: [`README.md`](./README.md)
+- Agent instructions: [`AGENTS.md`](./AGENTS.md)
+- System architecture: [`../architecture.md`](../architecture.md)
+- Roadmap: [`../ROADMAP.md`](../ROADMAP.md)

@@ -8,8 +8,8 @@ in the workspace `ROADMAP.md`.
 
 - Every change starts as a GitHub issue, using the bug or feature template.
 - One repository per pull request. Contract changes land here first, then in `opencodex`.
-- Do not add dependencies or move lockfiles inside an unrelated pull request; the pnpm
-  consolidation is tracked in ROADMAP Fase 0 (R-T01).
+- Do not add dependencies or move lockfiles inside an unrelated pull request; pnpm is
+  the only package manager and `pnpm-lock.yaml` is the only tracked lockfile.
 
 ## Workflow
 
@@ -77,15 +77,31 @@ exists.
 
 ## Verification
 
+Run the same commands CI runs:
+
 ```bash
-pnpm build
+pnpm install --frozen-lockfile
+pnpm prisma:generate
 pnpm lint
+pnpm typecheck
+pnpm build
 pnpm test
+pnpm test:e2e
 ```
 
-`pnpm test` currently has known module-resolution failures, tracked in ROADMAP Fase 0;
-do not report a green suite until that baseline lands. `pnpm start:prod` is broken until
-ROADMAP R-T05; use `node dist/src/main.js` for production checks.
+The e2e suite needs an isolated database. Start the disposable PostgreSQL container and
+keep `TEST_DATABASE_URL` in `.env` (it must differ from `DATABASE_URL`):
+
+```bash
+pnpm test:e2e:db:up
+pnpm test:e2e
+pnpm test:e2e:db:down
+```
+
+`pnpm test` is green with 9 suites, 34 passing tests and 2 `it.todo`; the todos track
+known debt, not failures. If you change the schema, add the migration and run
+`pnpm prisma:deploy` against a database you can reset; never use `prisma db push`
+against shared data.
 
 ## Code of conduct
 
