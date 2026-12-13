@@ -30,8 +30,8 @@ Neon PostgreSQL 18.7
 - The API listens on `PORT` (fallback `5000`).
 - PM2 keeps the process alive; the versioned deploy and rollback procedure lives in the
   workspace `../RUNBOOK.md`.
-- There is no health endpoint, no Docker and no reverse proxy on the VPS. Cloudflare
-  terminates TLS and forwards plain HTTP to the origin.
+- There is no health endpoint, no Docker and no reverse proxy on the VPS. Cloudflare is the
+  public entry point for `api.opencodex.app` (proxy + DNS).
 
 ## 3. Stack
 
