@@ -45,9 +45,11 @@ Titles, descriptions and commit messages are in English, with no AI attribution.
 
 1. Branch from `dev`, commit, and open a pull request against `dev`.
 2. Wait for the `Lint, build, unit tests and e2e` check to pass.
-3. Squash-merge and delete the feature branch.
+3. Merge the pull request with a merge commit and delete the feature branch.
 4. Promote to production with a pull request from `dev` to `main`. Wait for CI,
-   squash-merge, and do not delete `dev`.
+   merge with a merge commit, and do not delete `dev`.
+5. Merge `main` back into `dev` with a pull request (no file changes, only the
+   commit history) so `dev` keeps `main`'s history.
 
 ### External contributions
 
