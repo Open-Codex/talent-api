@@ -124,6 +124,31 @@ function successResponses(
 	return responses;
 }
 
+function successResponseSchema(
+	document: OpenAPIObject,
+	key: string,
+	code: string,
+): SchemaObject {
+	const operation = collectOperations(document).find(
+		(candidate) => candidate.key === key,
+	)?.operation;
+
+	if (!operation) {
+		throw new Error(`Missing operation: ${key}`);
+	}
+
+	const response = successResponses(operation).find(
+		([status]) => status === code,
+	)?.[1];
+	const schema = response?.content?.['application/json']?.schema;
+
+	if (!schema) {
+		throw new Error(`Missing JSON schema: ${key} ${code}`);
+	}
+
+	return resolveSchema(document, schema);
+}
+
 describe('OpenAPI document', () => {
 	let app: INestApplication;
 	let document: OpenAPIObject;
@@ -251,6 +276,22 @@ describe('OpenAPI document', () => {
 				}
 			}
 		}
+	});
+
+	it('excludes email from the public profile schema but keeps it on the own profile', () => {
+		const publicProfile = successResponseSchema(
+			document,
+			`GET ${API_PREFIX}/developer/{username}`,
+			'200',
+		);
+		const ownProfile = successResponseSchema(
+			document,
+			`GET ${API_PREFIX}/developer/me`,
+			'200',
+		);
+
+		expect(publicProfile.properties).not.toHaveProperty('email');
+		expect(ownProfile.properties).toHaveProperty('email');
 	});
 
 	it('marks exactly the operations that require bearer authentication', () => {

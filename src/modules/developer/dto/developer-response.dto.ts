@@ -32,10 +32,18 @@ export class DeveloperOwnDto extends OmitType(DeveloperEntity, [
 ] as const) {}
 
 /**
- * Response of `GET /developer/me` and `GET /developer/:username`: the full
- * profile including related skills and projects.
+ * Response of `GET /developer/me`: the own full profile including related
+ * skills, projects and the private email.
  */
 export class DeveloperProfileDto extends DeveloperEntity {}
+
+/**
+ * Response of `GET /developer/:username`: the public full profile including
+ * related skills and projects, without the private email.
+ */
+export class DeveloperPublicProfileDto extends OmitType(DeveloperEntity, [
+	'email',
+] as const) {}
 
 export class PaginationMetaDto {
 	@ApiProperty({

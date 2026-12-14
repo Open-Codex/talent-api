@@ -115,6 +115,27 @@ describe('API e2e (real database)', () => {
 		expect(typeof body.meta.lastPage).toBe('number');
 	});
 
+	it('does not expose email on the public developer profile', async () => {
+		const response = await request(app.getHttpServer())
+			.get('/api/v1/developer/seed-developer')
+			.expect(200);
+		const body = response.body as {
+			username: string;
+			skills: Array<{ skill: { name: string } }>;
+			projects: Array<{ title: string }>;
+		};
+
+		expect(body.username).toBe('seed-developer');
+		expect(body.skills.some(({ skill }) => skill.name === 'TypeScript')).toBe(
+			true,
+		);
+		expect(
+			body.projects.some((project) => project.title === 'OpenCodex Talent Hub'),
+		).toBe(true);
+		expect(body).not.toHaveProperty('email');
+		expect(body).not.toHaveProperty('passwordHash');
+	});
+
 	it('rejects PATCH /developer/me without a token', async () => {
 		await request(app.getHttpServer())
 			.patch('/api/v1/developer/me')
