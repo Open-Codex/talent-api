@@ -12,7 +12,10 @@ import {
 	ApiQuery,
 } from '@nestjs/swagger';
 import { Serialize } from 'src/common/interceptors/serialize.interceptor';
-import { DeveloperEntity } from './entities/developer.entity';
+import {
+	DeveloperEntity,
+	DeveloperPublicEntity,
+} from './entities/developer.entity';
 import { Query } from '@nestjs/common';
 import { QueryDeveloperDto } from './dto/query-developers.dto';
 import { JwtAuthGuard } from 'src/common/guards/jwt-auth.guard';
@@ -23,6 +26,7 @@ import {
 	DeveloperListResponseDto,
 	DeveloperOwnDto,
 	DeveloperProfileDto,
+	DeveloperPublicProfileDto,
 	DeveloperSummaryDto,
 } from './dto/developer-response.dto';
 import { ErrorResponseDto } from 'src/common/dto/error-response.dto';
@@ -33,7 +37,7 @@ export class DeveloperController {
 	constructor(private readonly developerService: DeveloperService) {}
 
 	@Get()
-	@Serialize(DeveloperEntity)
+	@Serialize(DeveloperPublicEntity)
 	@ApiOperation({
 		summary: 'List developers',
 		operationId: 'listDevelopers',
@@ -51,7 +55,7 @@ export class DeveloperController {
 	}
 
 	@Get('featured')
-	@Serialize(DeveloperEntity)
+	@Serialize(DeveloperPublicEntity)
 	@ApiOperation({
 		summary: 'Get featured developers',
 		operationId: 'listFeaturedDevelopers',
@@ -96,7 +100,7 @@ export class DeveloperController {
 	}
 
 	@Get(':username')
-	@Serialize(DeveloperEntity)
+	@Serialize(DeveloperPublicEntity)
 	@ApiOperation({
 		summary: 'Get a developer public profile',
 		operationId: 'getDeveloperByUsername',
@@ -108,7 +112,7 @@ export class DeveloperController {
 	})
 	@ApiOkResponse({
 		description: 'Developer public profile',
-		type: DeveloperProfileDto,
+		type: DeveloperPublicProfileDto,
 	})
 	@ApiNotFoundResponse({
 		description: 'Developer not found',

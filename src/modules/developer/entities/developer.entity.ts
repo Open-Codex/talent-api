@@ -1,5 +1,9 @@
 import { Exclude, Expose, Type } from 'class-transformer';
-import { ApiProperty, ApiPropertyOptional } from '@nestjs/swagger';
+import {
+	ApiHideProperty,
+	ApiProperty,
+	ApiPropertyOptional,
+} from '@nestjs/swagger';
 import {
 	AvatarStyle,
 	DeveloperStatus,
@@ -222,4 +226,14 @@ export class DeveloperEntity {
 	constructor(partial: Partial<DeveloperEntity>) {
 		Object.assign(this, partial);
 	}
+}
+
+/**
+ * Public profile serializer: same shape as `DeveloperEntity` without the
+ * private email field. Used by unauthenticated developer endpoints.
+ */
+export class DeveloperPublicEntity extends DeveloperEntity {
+	@Exclude()
+	@ApiHideProperty()
+	declare email: string;
 }

@@ -94,8 +94,8 @@ All routes are relative to `/api/v1`.
 | POST | `/auth/login` | Public | 201 today; 200 planned (B-API-09) |
 | GET | `/developer` | Public | `page`, `limit` 1–50, `stack` CSV, `location`, `seniority`, `status`, `role` |
 | GET | `/developer/featured` | Public | `limit` not validated yet |
-| GET | `/developer/:username` | Public | Skills and projects included; exposes `email` until B-API-03 |
-| GET | `/developer/me` | JWT | Own full profile with skills and projects; 401 without or with an invalid token |
+| GET | `/developer/:username` | Public | Skills and projects included; serialized with `DeveloperPublicEntity` (no `email`) |
+| GET | `/developer/me` | JWT | Own full profile with skills, projects and own `email`; 401 without or with an invalid token |
 | PATCH | `/developer/me` | JWT | Updates own profile; accepts `avatarStyle` and `avatarSeed` (≤ 64 chars) |
 | GET | `/skill` | Public | Full catalogue |
 | POST | `/skill` | JWT + `ADMIN` | Creates a skill |
@@ -151,18 +151,20 @@ and runs the seed against the disposable test database.
 
 ## 9. Testing and CI
 
-- **Unit tests (`pnpm test`):** 9 suites, 38 passing tests and 2 `it.todo`, database-free.
+- **Unit tests (`pnpm test`):** 10 suites, 41 passing tests and 2 `it.todo`, database-free.
   `auth.service.spec.ts` covers register/login with hand-rolled Prisma and JWT mocks and
   real bcrypt; `roles.guard.spec.ts` and `jwt.strategy.spec.ts` cover the auth building
-  blocks; `developer.service.spec.ts`, `project.service.spec.ts` and
-  `skill.service.spec.ts` cover filters, pagination, ownership, duplicates and missing
-  records. `app.controller.spec.ts` covers the hello response;
-  `prisma.service.spec.ts` is a smoke test; `openapi.spec.ts` validates the contract
-  (paths, unique `operationId`s, non-empty schemas, bearer metadata).
+  blocks; `developer.entity.spec.ts` covers the public/own serializer split;
+  `developer.service.spec.ts`, `project.service.spec.ts` and `skill.service.spec.ts`
+  cover filters, pagination, ownership, duplicates and missing records.
+  `app.controller.spec.ts` covers the hello response; `prisma.service.spec.ts` is a
+  smoke test; `openapi.spec.ts` validates the contract (paths, unique `operationId`s,
+  non-empty schemas, bearer metadata, public profile without `email`).
 - **The two todos are debt:** mixed-case skill duplicates (issue #59) and the
   non-transactional skill replacement (B-API-08 / Step 28).
 - **E2E (`pnpm test:e2e`):** boots the real `AppModule` through `configureApp` and covers
-  register/login, `GET /developer`, the 401/200 on `GET /developer/me`, the 401 on
+  register/login, `GET /developer`, the public profile omitting `email` while
+  `/developer/me` returns the own email, the 401/200 on `GET /developer/me`, the 401 on
   `PATCH /developer/me`, the 200 that persists `avatarStyle` and `avatarSeed` (plus their
   400 validation), the 403 on `POST /skill` as a normal user and the 400 for an unknown
   DTO field. `test/global-setup.ts`
@@ -196,8 +198,9 @@ and runs the seed against the disposable test database.
 - One module per domain: controller + service + DTOs, optional entity.
 - Every input goes through a DTO with `class-validator`; the global pipe rejects unknown
   fields with 400.
-- Public serializers must not expose `email` or `passwordHash`. Do not copy the current
-  `DeveloperEntity` pattern for new public endpoints.
+- Public serializers must not expose `email` or `passwordHash`. Public developer routes
+  use `DeveloperPublicEntity`; `DeveloperEntity` keeps `email` for the authenticated
+  own-profile routes (`/developer/me`).
 - Multi-statement writes belong in `prisma.$transaction`.
 - Add `@ApiProperty`/`@ApiOperation` to new or changed DTOs and routes; the CLI plugin
   fills the rest of the schema.
