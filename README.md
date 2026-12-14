@@ -173,8 +173,8 @@ Enums: `Seniority`, `SkillCategory`, `AvatarStyle`, `DeveloperStatus`, `UserRole
 
 ## Testing and CI
 
-- `pnpm test` runs 9 Jest suites: **38 passing tests and 2 `it.todo`** (verified 2026-12-14). Auth service, guards, JWT strategy and the developer/project/skill domain services run with hand-rolled Prisma mocks; no database is needed. The two todos track mixed-case skill duplicates (#59) and the non-transactional skill replacement (B-API-08 / Step 28).
-- `pnpm test:e2e` boots the real `AppModule` through `configureApp` and covers register/login, `GET /developer`, the 401/200 on `GET /developer/me`, the 401 on `PATCH /developer/me`, the 200 that persists `avatarStyle` and `avatarSeed` (plus their 400 validation), the 403 on `POST /skill` as a normal user and the 400 for an unknown DTO field. It applies migrations and seeds the disposable database before the suite.
+- `pnpm test` runs 10 Jest suites: **41 passing tests and 2 `it.todo`** (verified 2026-12-14). Auth service, guards, JWT strategy, developer entities and the developer/project/skill domain services run with hand-rolled Prisma mocks; no database is needed. The two todos track mixed-case skill duplicates (#59) and the non-transactional skill replacement (B-API-08 / Step 28).
+- `pnpm test:e2e` boots the real `AppModule` through `configureApp` and covers register/login, `GET /developer`, the public profile omitting `email` while `/developer/me` returns the own email, the 401/200 on `GET /developer/me`, the 401 on `PATCH /developer/me`, the 200 that persists `avatarStyle` and `avatarSeed` (plus their 400 validation), the 403 on `POST /skill` as a normal user and the 400 for an unknown DTO field. It applies migrations and seeds the disposable database before the suite.
 - The e2e harness refuses to run without `TEST_DATABASE_URL`, with `NODE_ENV=production`, when `TEST_DATABASE_URL` resolves to the same database as `DATABASE_URL`, or when a spec contains a focused test (`.only`/`fit`/`fdescribe`).
 - `pnpm openapi:export` writes `openapi.json` from the compiled build and fails if the document exposes `passwordHash`.
 - CI (`.github/workflows/ci.yml`) runs on every pull request and on pushes to `dev`/`main`: frozen install, Prisma generate, migrate deploy on a fresh database, lint, typecheck, build, unit tests, e2e against a PostgreSQL 18 service container, and the OpenAPI artifact. The required check is `Lint, build, unit tests and e2e`.
@@ -189,7 +189,6 @@ Tracked in the roadmap and detailed in [`ARCHITECTURE.md`](./ARCHITECTURE.md):
 
 | Area | Current behavior | Tracked as |
 |---|---|---|
-| Public profile | `GET /developer/:username` exposes `email` | B-API-03 / Step 23 |
 | Rate limit | `ttl` is in milliseconds: `ttl: 60` means 20 requests per 60 ms | B-API-04 / Step 24 |
 | CORS | Origins are hardcoded to `https://opencodex.app` and `https://cv.opencodex.app`; `localhost` is blocked | B-API-05 / Step 25 |
 | Featured | `GET /developer/featured` does not validate `limit` | B-API-06 / Step 26 |
@@ -202,7 +201,7 @@ Tracked in the roadmap and detailed in [`ARCHITECTURE.md`](./ARCHITECTURE.md):
 
 ## Security notes
 
-- Never expose `email` or `passwordHash` in public responses. The current `GET /developer/:username` still exposes `email` (see the limitation table above).
+- Never expose `email` or `passwordHash` in public responses. Public developer routes serialize with `DeveloperPublicEntity`; `GET /developer/me` keeps the authenticated user's own `email`.
 - `@nestjs/throttler` `ttl` is in **milliseconds**: the current `ttl: 60` means 20 requests per 60 ms, effectively no limit. Use `seconds()`/`minutes()` when fixing it.
 - CORS is hardcoded to the production origins; local development needs an explicit `localhost` origin (B-API-05).
 - Swagger is publicly reachable in production; do not document internal-only endpoints or secrets.
