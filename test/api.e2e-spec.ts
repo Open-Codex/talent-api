@@ -30,6 +30,14 @@ interface DeveloperProfileResponse {
 	avatarSeed: string;
 }
 
+interface DeveloperOwnProfileResponse {
+	id: string;
+	email: string;
+	username: string;
+	skills: Array<{ skill: { name: string; category: string } }>;
+	projects: Array<{ title: string }>;
+}
+
 describe('API e2e (real database)', () => {
 	let app: INestApplication<App>;
 
@@ -112,6 +120,36 @@ describe('API e2e (real database)', () => {
 			.patch('/api/v1/developer/me')
 			.send({ name: 'No Token' })
 			.expect(401);
+	});
+
+	it('rejects GET /developer/me without a token', async () => {
+		await request(app.getHttpServer()).get('/api/v1/developer/me').expect(401);
+	});
+
+	it('rejects GET /developer/me with an invalid token', async () => {
+		await request(app.getHttpServer())
+			.get('/api/v1/developer/me')
+			.set('Authorization', 'Bearer not-a-valid-token')
+			.expect(401);
+	});
+
+	it('returns the current developer full profile', async () => {
+		const token = await loginSeedDeveloper();
+		const response = await request(app.getHttpServer())
+			.get('/api/v1/developer/me')
+			.set('Authorization', `Bearer ${token}`)
+			.expect(200);
+		const body = response.body as DeveloperOwnProfileResponse;
+
+		expect(body.username).toBe('seed-developer');
+		expect(body.email).toBe(E2E_SEED_DEVELOPER_EMAIL);
+		expect(body).not.toHaveProperty('passwordHash');
+		expect(body.skills.some(({ skill }) => skill.name === 'TypeScript')).toBe(
+			true,
+		);
+		expect(
+			body.projects.some((project) => project.title === 'OpenCodex Talent Hub'),
+		).toBe(true);
 	});
 
 	it('updates avatarStyle and avatarSeed and persists them', async () => {

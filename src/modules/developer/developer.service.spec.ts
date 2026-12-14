@@ -18,7 +18,7 @@ interface CountArgs {
 }
 
 interface FindUniqueArgs {
-	where: { username: string };
+	where: { username?: string; id?: string };
 	include: {
 		skills: { include: { skill: true } };
 		projects: true;
@@ -165,6 +165,40 @@ describe('DeveloperService', () => {
 				NotFoundException,
 			);
 			await expect(service.findByUsername('missing')).rejects.toThrow(
+				'Developer not found',
+			);
+		});
+	});
+
+	describe('findMe', () => {
+		it('returns the current developer with skills and projects', async () => {
+			const developer: DeveloperProfileRecord = {
+				id: 'dev-1',
+				username: 'ada',
+				skills: [],
+				projects: [],
+			};
+			prismaMock.developer.findUnique.mockResolvedValue(developer);
+
+			const result = await service.findMe('dev-1');
+
+			expect(prismaMock.developer.findUnique).toHaveBeenCalledWith({
+				where: { id: 'dev-1' },
+				include: {
+					skills: { include: { skill: true } },
+					projects: true,
+				},
+			});
+			expect(result).toEqual(developer);
+		});
+
+		it('throws NotFoundException when the developer does not exist', async () => {
+			prismaMock.developer.findUnique.mockResolvedValue(null);
+
+			await expect(service.findMe('missing')).rejects.toBeInstanceOf(
+				NotFoundException,
+			);
+			await expect(service.findMe('missing')).rejects.toThrow(
 				'Developer not found',
 			);
 		});
