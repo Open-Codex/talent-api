@@ -4,6 +4,7 @@ import {
 	IsBoolean,
 	IsInt,
 	Min,
+	MaxLength,
 	IsEnum,
 } from 'class-validator';
 import { Seniority, AvatarStyle } from '@prisma/client';
@@ -78,6 +79,16 @@ export class UpdateDeveloperDto {
 	@IsOptional()
 	@IsEnum(AvatarStyle)
 	avatarStyle?: AvatarStyle;
+
+	@ApiPropertyOptional({
+		description: 'Deterministic seed used to generate the avatar',
+		maxLength: 64,
+		example: 'jane-doe',
+	})
+	@IsOptional()
+	@IsString()
+	@MaxLength(64)
+	avatarSeed?: string;
 
 	@ApiPropertyOptional({
 		description: 'Whether the developer accepts remote work',
