@@ -37,6 +37,17 @@ interface DeveloperProfileRecord {
 	projects: unknown[];
 }
 
+interface UpdateDeveloperArgs {
+	where: { id: string };
+	data: Prisma.DeveloperUpdateInput;
+}
+
+interface DeveloperUpdatedRecord {
+	id: string;
+	avatarStyle: string;
+	avatarSeed: string;
+}
+
 describe('DeveloperService', () => {
 	let service: DeveloperService;
 
@@ -48,6 +59,7 @@ describe('DeveloperService', () => {
 				Promise<DeveloperProfileRecord | null>,
 				[FindUniqueArgs]
 			>(),
+			update: jest.fn<Promise<DeveloperUpdatedRecord>, [UpdateDeveloperArgs]>(),
 		},
 	};
 
@@ -155,6 +167,43 @@ describe('DeveloperService', () => {
 			await expect(service.findByUsername('missing')).rejects.toThrow(
 				'Developer not found',
 			);
+		});
+	});
+
+	describe('updateProfile', () => {
+		it('persists avatarStyle and avatarSeed for the current developer', async () => {
+			const updated: DeveloperUpdatedRecord = {
+				id: 'dev-1',
+				avatarStyle: 'GEOMETRIC',
+				avatarSeed: 'custom-seed',
+			};
+			prismaMock.developer.update.mockResolvedValue(updated);
+
+			const result = await service.updateProfile('dev-1', {
+				avatarStyle: 'GEOMETRIC',
+				avatarSeed: 'custom-seed',
+			});
+
+			expect(prismaMock.developer.update).toHaveBeenCalledWith({
+				where: { id: 'dev-1' },
+				data: { avatarStyle: 'GEOMETRIC', avatarSeed: 'custom-seed' },
+			});
+			expect(result).toEqual(updated);
+		});
+
+		it('forwards only the provided fields for a partial update', async () => {
+			prismaMock.developer.update.mockResolvedValue({
+				id: 'dev-1',
+				avatarStyle: 'GEOMETRIC',
+				avatarSeed: 'custom-seed',
+			});
+
+			await service.updateProfile('dev-1', { name: 'Ada Lovelace' });
+
+			expect(prismaMock.developer.update).toHaveBeenCalledWith({
+				where: { id: 'dev-1' },
+				data: { name: 'Ada Lovelace' },
+			});
 		});
 	});
 });

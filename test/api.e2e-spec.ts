@@ -23,6 +23,13 @@ interface ValidationErrorResponse {
 	message?: string | string[];
 }
 
+interface DeveloperProfileResponse {
+	name: string;
+	role: string;
+	avatarStyle: string;
+	avatarSeed: string;
+}
+
 describe('API e2e (real database)', () => {
 	let app: INestApplication<App>;
 
@@ -34,6 +41,17 @@ describe('API e2e (real database)', () => {
 		username: `e2e-${suffix}`,
 		seniority: 'MID',
 		role: 'Full Stack Developer',
+	};
+
+	const loginSeedDeveloper = async (): Promise<string> => {
+		const response = await request(app.getHttpServer())
+			.post('/api/v1/auth/login')
+			.send({
+				email: E2E_SEED_DEVELOPER_EMAIL,
+				password: E2E_SEED_PASSWORD,
+			})
+			.expect(201);
+		return (response.body as TokenResponse).access_token;
 	};
 
 	beforeAll(async () => {
@@ -94,6 +112,64 @@ describe('API e2e (real database)', () => {
 			.patch('/api/v1/developer/me')
 			.send({ name: 'No Token' })
 			.expect(401);
+	});
+
+	it('updates avatarStyle and avatarSeed and persists them', async () => {
+		const token = await loginSeedDeveloper();
+		const patchResponse = await request(app.getHttpServer())
+			.patch('/api/v1/developer/me')
+			.set('Authorization', `Bearer ${token}`)
+			.send({ avatarStyle: 'GEOMETRIC', avatarSeed: 'e2e-avatar-seed' })
+			.expect(200);
+		const updated = patchResponse.body as DeveloperProfileResponse;
+
+		expect(updated.avatarStyle).toBe('GEOMETRIC');
+		expect(updated.avatarSeed).toBe('e2e-avatar-seed');
+		expect(updated.name).toBe('Seed Developer');
+
+		const profileResponse = await request(app.getHttpServer())
+			.get('/api/v1/developer/seed-developer')
+			.expect(200);
+		const profile = profileResponse.body as DeveloperProfileResponse;
+
+		expect(profile.avatarStyle).toBe('GEOMETRIC');
+		expect(profile.avatarSeed).toBe('e2e-avatar-seed');
+		expect(profile.role).toBe('Full Stack Developer');
+	});
+
+	it('rejects an avatarSeed longer than 64 characters', async () => {
+		const token = await loginSeedDeveloper();
+		const response = await request(app.getHttpServer())
+			.patch('/api/v1/developer/me')
+			.set('Authorization', `Bearer ${token}`)
+			.send({ avatarSeed: 'x'.repeat(65) })
+			.expect(400);
+		const body = response.body as ValidationErrorResponse;
+		const messages = Array.isArray(body.message) ? body.message : [];
+
+		expect(
+			messages.some(
+				(message) => message.includes('avatarSeed') && message.includes('64'),
+			),
+		).toBe(true);
+	});
+
+	it('rejects a non-string avatarSeed', async () => {
+		const token = await loginSeedDeveloper();
+		const response = await request(app.getHttpServer())
+			.patch('/api/v1/developer/me')
+			.set('Authorization', `Bearer ${token}`)
+			.send({ avatarSeed: 123 })
+			.expect(400);
+		const body = response.body as ValidationErrorResponse;
+		const messages = Array.isArray(body.message) ? body.message : [];
+
+		expect(
+			messages.some(
+				(message) =>
+					message.includes('avatarSeed') && message.includes('string'),
+			),
+		).toBe(true);
 	});
 
 	it('forbids a normal user from creating a skill', async () => {
