@@ -1,4 +1,4 @@
-import type { INestApplication } from '@nestjs/common';
+import type { NestExpressApplication } from '@nestjs/platform-express';
 import { Test } from '@nestjs/testing';
 import type {
 	OpenAPIObject,
@@ -150,7 +150,7 @@ function successResponseSchema(
 }
 
 describe('OpenAPI document', () => {
-	let app: INestApplication;
+	let app: NestExpressApplication;
 	let document: OpenAPIObject;
 
 	beforeAll(async () => {
@@ -161,7 +161,7 @@ describe('OpenAPI document', () => {
 			.useValue({})
 			.compile();
 
-		app = moduleRef.createNestApplication();
+		app = moduleRef.createNestApplication<NestExpressApplication>();
 		configureApp(app);
 		document = createOpenApiDocument(app);
 	});

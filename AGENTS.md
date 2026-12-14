@@ -39,7 +39,7 @@ pnpm openapi:export   # requires pnpm build first; writes openapi.json
 | Path | Purpose |
 |---|---|
 | `src/main.ts` | Thin bootstrap: creates the app, calls `configureApp`, listens on `PORT` |
-| `src/app.setup.ts` | Shared wiring: prefix, CORS, helmet, validation pipe, Swagger (reused by e2e) |
+| `src/app.setup.ts` | Shared wiring: trust proxy, prefix, CORS, helmet, validation pipe, Swagger (reused by e2e) |
 | `src/app.module.ts` | Root wiring + throttler guard |
 | `src/modules/auth/` | Register, login, JWT strategy |
 | `src/modules/developer/` | Public directory/profile, own-profile read and update |
@@ -85,7 +85,7 @@ Known schema problems:
 - `JWT_SECRET_KEY` is the env var; `JWT_SECRET` is wrong (old README). Never log the secret or the token.
 - Login must return the same error for unknown email and wrong password (it currently does).
 - Public profile responses must exclude `email` and `passwordHash`.
-- Rate limiting is misconfigured: `ttl` in `@nestjs/throttler` 6 is **milliseconds**, so `ttl: 60` means 20 requests per 60 ms. If you touch it, use `seconds()`/`minutes()` helpers.
+- Rate limiting is global via `@nestjs/throttler`: 20 requests per minute per client IP and route handler, stored in memory; the 21st returns 429 with `Retry-After`. `ttl` is in milliseconds, so keep using `minutes()`/`seconds()` helpers. Per-IP buckets depend on `trust proxy: 'loopback'` and on nginx overwriting `X-Forwarded-For` with the verified client IP (`set_real_ip_from` Cloudflare ranges + `real_ip_header CF-Connecting-IP`); keep both in sync.
 - CORS only allows `https://opencodex.app` and `https://cv.opencodex.app`; local development needs `localhost` (tracked as B-API-05).
 - Swagger is publicly reachable in production. Do not add secrets or internal-only routes to it without deciding exposure.
 
@@ -93,7 +93,7 @@ Known schema problems:
 
 Updated 2026-12-14: `pnpm test` is green with **10 suites, 41 passing tests and 2 todos**. `auth.service.spec.ts` covers register/login with hand-rolled Prisma and Jwt mocks (real bcrypt); `roles.guard.spec.ts` covers the role gate; `jwt.strategy.spec.ts` covers the payload mapping; `developer.entity.spec.ts` covers the public/own serializer split; `developer.service.spec.ts`, `project.service.spec.ts` and `skill.service.spec.ts` cover the domain services (filters, pagination, ownership, duplicate and missing records, own-profile reads and updates) with mocked Prisma; `openapi.spec.ts` validates the generated contract (paths, unique operationIds, non-empty schemas, bearer metadata, public profile without `email`). The two todos document known gaps: mixed-case duplicate skills (issue #59) and non-transactional skill replacement (B-API-08 / Step 28). Unit tests stay database-free: mock `PrismaService`; only the e2e suite uses the test database.
 
-- `pnpm test:e2e` boots the real `AppModule` through `configureApp` (the same prefix, `ValidationPipe`, CORS, helmet and Swagger wiring as `main.ts`) and covers register/login, `GET /developer`, the public profile omitting `email` while `/developer/me` returns the own email, the 401/200 on `GET /developer/me`, the 401 on `PATCH /developer/me`, the 200 that persists `avatarStyle` and `avatarSeed` (plus their 400 validation), the 403 on `POST /skill` as a normal user and the 400 for an unknown DTO field.
+- `pnpm test:e2e` boots the real `AppModule` through `configureApp` (the same prefix, `ValidationPipe`, CORS, helmet and Swagger wiring as `main.ts`) and covers register/login, `GET /developer`, the public profile omitting `email` while `/developer/me` returns the own email, the 401/200 on `GET /developer/me`, the 401 on `PATCH /developer/me`, the 200 that persists `avatarStyle` and `avatarSeed` (plus their 400 validation), the 403 on `POST /skill` as a normal user, the 400 for an unknown DTO field and the rate limit (`test/rate-limit.e2e-spec.ts`: 20 allowed, 21st 429, independent client IPs through the trusted loopback proxy).
 - The e2e harness refuses to run unless `TEST_DATABASE_URL` is set, differs from `DATABASE_URL`, `NODE_ENV` is not `production`, and no e2e spec contains a focused test (`.only`/`fit`/`fdescribe`). `test/global-setup.ts` applies migrations and runs the idempotent seed before the suite; `test/setup-env.ts` re-applies the URL inside every worker.
 - `pnpm test:e2e:db:up` starts the disposable PostgreSQL container from `docker-compose.test.yml` (loopback `127.0.0.1:55432`, data on tmpfs); `pnpm test:e2e:db:down` removes it and discards the data. Never point `TEST_DATABASE_URL` at dev or production.
 - `src/app.controller.spec.ts` covers the hello response; `src/prisma/prisma.service.spec.ts` is a smoke test.

@@ -1,7 +1,6 @@
-import type { INestApplication } from '@nestjs/common';
+import type { NestExpressApplication } from '@nestjs/platform-express';
 import { Test, type TestingModule } from '@nestjs/testing';
 import request from 'supertest';
-import type { App } from 'supertest/types';
 import { AppModule } from 'src/app.module';
 import { configureApp } from 'src/app.setup';
 import { E2E_SEED_DEVELOPER_EMAIL, E2E_SEED_PASSWORD } from './seed-constants';
@@ -39,7 +38,7 @@ interface DeveloperOwnProfileResponse {
 }
 
 describe('API e2e (real database)', () => {
-	let app: INestApplication<App>;
+	let app: NestExpressApplication;
 
 	const suffix = `${Date.now().toString(36)}${Math.random().toString(36).slice(2, 8)}`;
 	const registration = {
@@ -67,7 +66,7 @@ describe('API e2e (real database)', () => {
 			imports: [AppModule],
 		}).compile();
 
-		app = moduleFixture.createNestApplication();
+		app = moduleFixture.createNestApplication<NestExpressApplication>();
 		configureApp(app);
 		await app.init();
 	});

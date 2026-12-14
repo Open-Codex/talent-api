@@ -1,5 +1,6 @@
 import type { INestApplication } from '@nestjs/common';
 import { ValidationPipe } from '@nestjs/common';
+import type { NestExpressApplication } from '@nestjs/platform-express';
 import type { OpenAPIObject } from '@nestjs/swagger';
 import { DocumentBuilder, SwaggerModule } from '@nestjs/swagger';
 import helmet from 'helmet';
@@ -29,7 +30,12 @@ export function createOpenApiDocument(app: INestApplication): OpenAPIObject {
  * Shared by `main.ts` and the e2e harness so the tests exercise the same
  * prefix, validation pipe, CORS, helmet and Swagger wiring as production.
  */
-export function configureApp(app: INestApplication): void {
+export function configureApp(app: NestExpressApplication): void {
+	// Production runs behind nginx on the same host. Trust only loopback
+	// proxies and require nginx to overwrite X-Forwarded-For with the
+	// verified client IP; direct connections cannot spoof the header.
+	app.set('trust proxy', 'loopback');
+
 	app.enableCors({
 		origin: ['https://opencodex.app', 'https://cv.opencodex.app'],
 		methods: 'GET,HEAD,PUT,PATCH,POST,DELETE,OPTIONS',

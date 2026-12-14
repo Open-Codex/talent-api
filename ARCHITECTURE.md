@@ -1,7 +1,7 @@
 # Architecture — OpenCodex Talent API
 
 Repo-scoped architecture of the REST API behind OpenCodex Talent Hub. Verified against
-the code on **2026-12-13**; it describes the system as it is today, not the target state.
+the code on **2026-12-14**; it describes the system as it is today, not the target state.
 Product scope, the cross-repo contract and the evolution plan live in the workspace docs
 (`../OPENCODEX.md`, `../architecture.md`, `../ROADMAP.md`).
 
@@ -57,6 +57,9 @@ Neon PostgreSQL 18.7
 is reused by the e2e harness so tests exercise production behavior:
 
 - Global prefix `api/v1`.
+- Express `trust proxy` is set to `loopback` only: production sits behind nginx on the same
+  host, so `req.ip` comes from `X-Forwarded-For` for loopback connections while direct
+  clients cannot spoof the header.
 - CORS with `origin: ['https://opencodex.app', 'https://cv.opencodex.app']` and
   `credentials: true`. Local development origins are not allowed yet (ROADMAP B-API-05).
 - `helmet` with `crossOriginResourcePolicy: 'cross-origin'`.
@@ -117,6 +120,11 @@ shape; there is no global exception filter yet (B-API-11).
 - JWT payload: `{ sub, email, systemRole }`, signed with `JWT_SECRET_KEY`, valid 7 days.
 - There is no global auth guard: an endpoint is public unless it declares
   `@UseGuards(JwtAuthGuard)`. Admin routes add `@Roles('ADMIN')` and `RolesGuard`.
+- Rate limiting (B-API-04) is a global guard: 20 requests per minute per client IP and
+  route handler. The 21st request returns 429 with `Retry-After`; allowed responses carry
+  `X-RateLimit-Limit`, `X-RateLimit-Remaining` and `X-RateLimit-Reset`. Storage is in
+  memory (single PM2 process, resets on restart). Per-IP buckets rely on the `loopback`
+  trust proxy and on nginx overwriting `X-Forwarded-For` with the verified client IP.
 - The frontend stores the token in `localStorage`; the API has no refresh, revocation or
   logout endpoint.
 
@@ -166,8 +174,9 @@ and runs the seed against the disposable test database.
   register/login, `GET /developer`, the public profile omitting `email` while
   `/developer/me` returns the own email, the 401/200 on `GET /developer/me`, the 401 on
   `PATCH /developer/me`, the 200 that persists `avatarStyle` and `avatarSeed` (plus their
-  400 validation), the 403 on `POST /skill` as a normal user and the 400 for an unknown
-  DTO field. `test/global-setup.ts`
+  400 validation), the 403 on `POST /skill` as a normal user, the 400 for an unknown DTO
+  field and the rate limit (20 allowed requests, 21st 429, independent client IPs via
+  `X-Forwarded-For` through the trusted loopback proxy). `test/global-setup.ts`
   applies migrations and seeds the database; the harness fails closed without
   `TEST_DATABASE_URL`, with `NODE_ENV=production`, when it resolves to the same database as
   `DATABASE_URL`, or when a spec contains a focused test.
@@ -191,7 +200,10 @@ and runs the seed against the disposable test database.
 - **Environment:** `DATABASE_URL`, `JWT_SECRET_KEY`, `PORT`; `SEED_ADMIN_*` only for
   development/test seeding; `TEST_DATABASE_URL` for e2e. `.env` is untracked.
 - **Deploy and rollback:** see the workspace `../RUNBOOK.md`. Current limitation: no
-  health endpoint and no versioned PM2 ecosystem file.
+  health endpoint and no versioned PM2 ecosystem file. Rate limiting requires nginx to
+  connect over loopback and overwrite `X-Forwarded-For` with the verified client IP
+  (`set_real_ip_from` for Cloudflare ranges, `real_ip_header CF-Connecting-IP` and
+  `proxy_set_header X-Forwarded-For $remote_addr`).
 
 ## 11. Conventions and invariants
 
@@ -216,7 +228,6 @@ list with roadmap IDs. Structural debt worth calling out:
 - `Project.developerId` and `Cv.developerId` have no indexes.
 - No environment validation and no global exception filter.
 - Swagger is publicly exposed in production.
-- The rate limit is effectively disabled (`ttl` in milliseconds).
 - `GET /developer/:username` uses a wide `include` and filters `passwordHash` only at
   serialization time.
 
