@@ -172,8 +172,8 @@ Enums: `Seniority`, `SkillCategory`, `AvatarStyle`, `DeveloperStatus`, `UserRole
 
 ## Testing and CI
 
-- `pnpm test` runs 9 Jest suites: **34 passing tests and 2 `it.todo`** (verified 2026-12-13). Auth service, guards, JWT strategy and the developer/project/skill domain services run with hand-rolled Prisma mocks; no database is needed. The two todos track mixed-case skill duplicates (#59) and the non-transactional skill replacement (B-API-08 / Step 28).
-- `pnpm test:e2e` boots the real `AppModule` through `configureApp` and covers register/login, `GET /developer`, the 401 on `PATCH /developer/me`, the 403 on `POST /skill` as a normal user and the 400 for an unknown DTO field. It applies migrations and seeds the disposable database before the suite.
+- `pnpm test` runs 9 Jest suites: **36 passing tests and 2 `it.todo`** (verified 2026-12-14). Auth service, guards, JWT strategy and the developer/project/skill domain services run with hand-rolled Prisma mocks; no database is needed. The two todos track mixed-case skill duplicates (#59) and the non-transactional skill replacement (B-API-08 / Step 28).
+- `pnpm test:e2e` boots the real `AppModule` through `configureApp` and covers register/login, `GET /developer`, the 401 on `PATCH /developer/me`, the 200 that persists `avatarStyle` and `avatarSeed` (plus their 400 validation), the 403 on `POST /skill` as a normal user and the 400 for an unknown DTO field. It applies migrations and seeds the disposable database before the suite.
 - The e2e harness refuses to run without `TEST_DATABASE_URL`, with `NODE_ENV=production`, when `TEST_DATABASE_URL` resolves to the same database as `DATABASE_URL`, or when a spec contains a focused test (`.only`/`fit`/`fdescribe`).
 - `pnpm openapi:export` writes `openapi.json` from the compiled build and fails if the document exposes `passwordHash`.
 - CI (`.github/workflows/ci.yml`) runs on every pull request and on pushes to `dev`/`main`: frozen install, Prisma generate, migrate deploy on a fresh database, lint, typecheck, build, unit tests, e2e against a PostgreSQL 18 service container, and the OpenAPI artifact. The required check is `Lint, build, unit tests and e2e`.
@@ -188,7 +188,6 @@ Tracked in the roadmap and detailed in [`ARCHITECTURE.md`](./ARCHITECTURE.md):
 
 | Area | Current behavior | Tracked as |
 |---|---|---|
-| Own profile | `PATCH /developer/me` rejects `avatarStyle`, so the frontend profile save returns 400 | B-API-01 / Step 20 |
 | Own profile | No `GET /developer/me`; the frontend scans the first 50 developers | B-API-02 / Step 21 |
 | Public profile | `GET /developer/:username` exposes `email` | B-API-03 / Step 23 |
 | Rate limit | `ttl` is in milliseconds: `ttl: 60` means 20 requests per 60 ms | B-API-04 / Step 24 |
