@@ -32,8 +32,8 @@ export class DeveloperOwnDto extends OmitType(DeveloperEntity, [
 ] as const) {}
 
 /**
- * Response of `GET /developer/:username`: the full public profile including
- * related skills and projects.
+ * Response of `GET /developer/me` and `GET /developer/:username`: the full
+ * profile including related skills and projects.
  */
 export class DeveloperProfileDto extends DeveloperEntity {}
 

@@ -98,7 +98,7 @@ pnpm test:e2e
 pnpm test:e2e:db:down
 ```
 
-`pnpm test` is green with 9 suites, 36 passing tests and 2 `it.todo`; the todos track
+`pnpm test` is green with 9 suites, 38 passing tests and 2 `it.todo`; the todos track
 known debt, not failures. If you change the schema, add the migration and run
 `pnpm prisma:deploy` against a database you can reset; never use `prisma db push`
 against shared data.

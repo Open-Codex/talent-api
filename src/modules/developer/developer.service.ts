@@ -109,8 +109,16 @@ export class DeveloperService {
 	}
 
 	async findByUsername(username: string) {
+		return this.findProfile({ username });
+	}
+
+	async findMe(userId: string) {
+		return this.findProfile({ id: userId });
+	}
+
+	private async findProfile(where: Prisma.DeveloperWhereUniqueInput) {
 		const developer = await this.prisma.developer.findUnique({
-			where: { username },
+			where,
 			include: {
 				skills: {
 					include: {
