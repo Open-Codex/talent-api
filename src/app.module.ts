@@ -8,7 +8,7 @@ import { SkillModule } from './modules/skill/skill.module';
 import { ProjectModule } from './modules/project/project.module';
 import { CvModule } from './modules/cv/cv.module';
 import { ConfigModule } from '@nestjs/config';
-import { ThrottlerGuard, ThrottlerModule } from '@nestjs/throttler';
+import { minutes, ThrottlerGuard, ThrottlerModule } from '@nestjs/throttler';
 import { APP_GUARD } from '@nestjs/core';
 
 @Module({
@@ -19,7 +19,7 @@ import { APP_GUARD } from '@nestjs/core';
 		ThrottlerModule.forRoot({
 			throttlers: [
 				{
-					ttl: 60,
+					ttl: minutes(1),
 					limit: 20,
 				},
 			],
