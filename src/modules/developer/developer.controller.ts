@@ -71,6 +71,30 @@ export class DeveloperController {
 		return this.developerService.findFeatured(Number(limit) || 6);
 	}
 
+	@Get('me')
+	@UseGuards(JwtAuthGuard)
+	@ApiBearerAuth()
+	@ApiOperation({
+		summary: 'Get the current developer profile',
+		operationId: 'getMyDeveloper',
+	})
+	@ApiOkResponse({
+		description: 'Current developer profile with skills and projects',
+		type: DeveloperProfileDto,
+	})
+	@ApiUnauthorizedResponse({
+		description: 'Missing or invalid token',
+		type: ErrorResponseDto,
+	})
+	@ApiNotFoundResponse({
+		description: 'Developer not found',
+		type: ErrorResponseDto,
+	})
+	@Serialize(DeveloperEntity)
+	findMe(@CurrentUser() user: AuthenticatedUser) {
+		return this.developerService.findMe(user.userId);
+	}
+
 	@Get(':username')
 	@Serialize(DeveloperEntity)
 	@ApiOperation({

@@ -74,7 +74,7 @@ There is no environment validation: `src/config/configuration.ts` and
 | Module | Responsibility |
 |---|---|
 | `auth` | Register, login, JWT issuance, Passport strategy |
-| `developer` | Public directory, public profile, own-profile update |
+| `developer` | Public directory, public profile, own-profile read and update |
 | `skill` | Public catalogue, admin creation, self-assignment |
 | `project` | Authenticated project CRUD |
 | `prisma` | Global `PrismaService` using `PrismaPg` |
@@ -95,6 +95,7 @@ All routes are relative to `/api/v1`.
 | GET | `/developer` | Public | `page`, `limit` 1–50, `stack` CSV, `location`, `seniority`, `status`, `role` |
 | GET | `/developer/featured` | Public | `limit` not validated yet |
 | GET | `/developer/:username` | Public | Skills and projects included; exposes `email` until B-API-03 |
+| GET | `/developer/me` | JWT | Own full profile with skills and projects; 401 without or with an invalid token |
 | PATCH | `/developer/me` | JWT | Updates own profile; accepts `avatarStyle` and `avatarSeed` (≤ 64 chars) |
 | GET | `/skill` | Public | Full catalogue |
 | POST | `/skill` | JWT + `ADMIN` | Creates a skill |
@@ -150,7 +151,7 @@ and runs the seed against the disposable test database.
 
 ## 9. Testing and CI
 
-- **Unit tests (`pnpm test`):** 9 suites, 36 passing tests and 2 `it.todo`, database-free.
+- **Unit tests (`pnpm test`):** 9 suites, 38 passing tests and 2 `it.todo`, database-free.
   `auth.service.spec.ts` covers register/login with hand-rolled Prisma and JWT mocks and
   real bcrypt; `roles.guard.spec.ts` and `jwt.strategy.spec.ts` cover the auth building
   blocks; `developer.service.spec.ts`, `project.service.spec.ts` and
@@ -161,9 +162,10 @@ and runs the seed against the disposable test database.
 - **The two todos are debt:** mixed-case skill duplicates (issue #59) and the
   non-transactional skill replacement (B-API-08 / Step 28).
 - **E2E (`pnpm test:e2e`):** boots the real `AppModule` through `configureApp` and covers
-  register/login, `GET /developer`, the 401 on `PATCH /developer/me`, the 200 that
-  persists `avatarStyle` and `avatarSeed` (plus their 400 validation), the 403 on
-  `POST /skill` as a normal user and the 400 for an unknown DTO field. `test/global-setup.ts`
+  register/login, `GET /developer`, the 401/200 on `GET /developer/me`, the 401 on
+  `PATCH /developer/me`, the 200 that persists `avatarStyle` and `avatarSeed` (plus their
+  400 validation), the 403 on `POST /skill` as a normal user and the 400 for an unknown
+  DTO field. `test/global-setup.ts`
   applies migrations and seeds the database; the harness fails closed without
   `TEST_DATABASE_URL`, with `NODE_ENV=production`, when it resolves to the same database as
   `DATABASE_URL`, or when a spec contains a focused test.

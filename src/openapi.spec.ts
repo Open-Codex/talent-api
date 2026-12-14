@@ -21,6 +21,7 @@ const EXPECTED_OPERATIONS: Record<string, string> = {
 	[`POST ${API_PREFIX}/auth/login`]: '201',
 	[`GET ${API_PREFIX}/developer`]: '200',
 	[`GET ${API_PREFIX}/developer/featured`]: '200',
+	[`GET ${API_PREFIX}/developer/me`]: '200',
 	[`GET ${API_PREFIX}/developer/{username}`]: '200',
 	[`PATCH ${API_PREFIX}/developer/me`]: '200',
 	[`POST ${API_PREFIX}/skill`]: '201',
@@ -51,6 +52,7 @@ const EXPECTED_BODY_OPERATIONS = [
 ];
 
 const EXPECTED_SECURED_OPERATIONS = [
+	`GET ${API_PREFIX}/developer/me`,
 	`PATCH ${API_PREFIX}/developer/me`,
 	`POST ${API_PREFIX}/skill`,
 	`POST ${API_PREFIX}/skill/me`,
