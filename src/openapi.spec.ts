@@ -315,6 +315,19 @@ describe('OpenAPI document', () => {
 		});
 	});
 
+	it('documents the 400 response for malformed project ids', () => {
+		for (const method of ['GET', 'PATCH', 'DELETE']) {
+			const operation = collectOperations(document).find(
+				({ key }) => key === `${method} ${API_PREFIX}/project/{id}`,
+			)?.operation;
+
+			expect({
+				method,
+				hasBadRequest: operation?.responses?.['400'] !== undefined,
+			}).toEqual({ method, hasBadRequest: true });
+		}
+	});
+
 	it('marks exactly the operations that require bearer authentication', () => {
 		const secured = collectOperations(document)
 			.filter(
