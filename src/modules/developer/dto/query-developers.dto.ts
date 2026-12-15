@@ -1,5 +1,13 @@
-import { Type } from 'class-transformer';
-import { IsOptional, IsInt, Min, Max, IsEnum, IsString } from 'class-validator';
+import { Transform, Type } from 'class-transformer';
+import {
+	IsBoolean,
+	IsEnum,
+	IsInt,
+	IsOptional,
+	IsString,
+	Max,
+	Min,
+} from 'class-validator';
 import { DeveloperStatus, Seniority } from '@prisma/client';
 import { ApiPropertyOptional } from '@nestjs/swagger';
 
@@ -71,4 +79,22 @@ export class QueryDeveloperDto {
 	@IsOptional()
 	@IsString()
 	role?: string;
+
+	@ApiPropertyOptional({
+		description: 'Filter by remote work availability',
+		type: Boolean,
+		example: true,
+	})
+	@IsOptional()
+	@Transform(({ value }: { value: unknown }) => {
+		if (value === 'true' || value === true) {
+			return true;
+		}
+		if (value === 'false' || value === false) {
+			return false;
+		}
+		return value;
+	})
+	@IsBoolean()
+	remoteOk?: boolean;
 }

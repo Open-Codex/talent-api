@@ -315,6 +315,24 @@ describe('OpenAPI document', () => {
 		});
 	});
 
+	it('documents the remoteOk filter on the developer list', () => {
+		const operation = collectOperations(document).find(
+			({ key }) => key === `GET ${API_PREFIX}/developer`,
+		)?.operation;
+		const parameter = operation?.parameters?.find(
+			(candidate) => 'name' in candidate && candidate.name === 'remoteOk',
+		);
+
+		expect(parameter).toMatchObject({
+			name: 'remoteOk',
+			in: 'query',
+			schema: {
+				type: 'boolean',
+				example: true,
+			},
+		});
+	});
+
 	it('documents the 400 response for malformed project ids', () => {
 		for (const method of ['GET', 'PATCH', 'DELETE']) {
 			const operation = collectOperations(document).find(

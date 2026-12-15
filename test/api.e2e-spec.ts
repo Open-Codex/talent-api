@@ -11,7 +11,7 @@ interface TokenResponse {
 }
 
 interface DeveloperListResponse {
-	data: Array<{ username: string }>;
+	data: Array<{ username: string; remoteOk: boolean }>;
 	meta: {
 		total: number;
 		page: number;
@@ -138,6 +138,73 @@ describe('API e2e (real database)', () => {
 		expect(body.meta.total).toBeGreaterThanOrEqual(1);
 		expect(body.meta.page).toBe(1);
 		expect(typeof body.meta.lastPage).toBe('number');
+	});
+
+	it('filters the developer list by remoteOk and rejects invalid values', async () => {
+		const remoteRole = `Remote Filter ${suffix}`;
+		const createDeveloper = async (label: string) => {
+			const username = `e2e-${label}-${suffix}`;
+			const registerResponse = await request(app.getHttpServer())
+				.post('/api/v1/auth/register')
+				.send({
+					email: `e2e-${label}-${suffix}@opencodex.test`,
+					password: 'e2e-password',
+					name: 'E2E Remote User',
+					username,
+					seniority: 'MID',
+					role: remoteRole,
+				})
+				.expect(201);
+
+			return {
+				username,
+				token: (registerResponse.body as TokenResponse).access_token,
+			};
+		};
+
+		const remote = await createDeveloper('remote-true');
+		const nonRemote = await createDeveloper('remote-false');
+		await request(app.getHttpServer())
+			.patch('/api/v1/developer/me')
+			.set('Authorization', `Bearer ${nonRemote.token}`)
+			.send({ remoteOk: false })
+			.expect(200);
+
+		const remoteResponse = await request(app.getHttpServer())
+			.get('/api/v1/developer')
+			.query({ remoteOk: 'true', role: remoteRole })
+			.expect(200);
+		const remoteBody = remoteResponse.body as DeveloperListResponse;
+
+		expect(remoteBody.meta.total).toBe(1);
+		expect(remoteBody.data).toHaveLength(1);
+		expect(remoteBody.data[0]).toMatchObject({
+			username: remote.username,
+			remoteOk: true,
+		});
+
+		const nonRemoteResponse = await request(app.getHttpServer())
+			.get('/api/v1/developer')
+			.query({ remoteOk: 'false', role: remoteRole })
+			.expect(200);
+		const nonRemoteBody = nonRemoteResponse.body as DeveloperListResponse;
+
+		expect(nonRemoteBody.meta.total).toBe(1);
+		expect(nonRemoteBody.data).toHaveLength(1);
+		expect(nonRemoteBody.data[0]).toMatchObject({
+			username: nonRemote.username,
+			remoteOk: false,
+		});
+
+		const invalidResponse = await request(app.getHttpServer())
+			.get('/api/v1/developer?remoteOk=maybe')
+			.expect(400);
+		const invalidBody = invalidResponse.body as ValidationErrorResponse;
+		const messages = Array.isArray(invalidBody.message)
+			? invalidBody.message
+			: [];
+
+		expect(messages.some((message) => message.includes('remoteOk'))).toBe(true);
 	});
 
 	it('accepts featured limits at the 1-50 boundaries and defaults to 6', async () => {
