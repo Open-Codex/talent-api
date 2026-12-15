@@ -1,4 +1,10 @@
-import { IsEmail, IsString, MinLength, IsEnum } from 'class-validator';
+import {
+	IsEmail,
+	IsString,
+	MinLength,
+	IsEnum,
+	IsNotEmpty,
+} from 'class-validator';
 import { Seniority } from '@prisma/client';
 import { ApiProperty } from '@nestjs/swagger';
 
@@ -23,15 +29,19 @@ export class RegisterDto {
 	@ApiProperty({
 		description: 'Display name',
 		example: 'Jane Doe',
+		minLength: 1,
 	})
 	@IsString()
+	@IsNotEmpty()
 	name!: string;
 
 	@ApiProperty({
 		description: 'Unique public username',
 		example: 'jane-doe',
+		minLength: 1,
 	})
 	@IsString()
+	@IsNotEmpty()
 	username!: string;
 
 	@ApiProperty({

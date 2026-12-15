@@ -101,7 +101,7 @@ All routes are relative to `/api/v1`.
 | GET | `/developer/featured` | Public | `limit` 1–50 (default 6); 400 on invalid values |
 | GET | `/developer/:username` | Public | Skills and projects included; serialized with `DeveloperPublicEntity` (no `email`) |
 | GET | `/developer/me` | JWT | Own full profile with skills, projects and own `email`; 401 without or with an invalid token |
-| PATCH | `/developer/me` | JWT | Updates own profile; accepts `avatarStyle` and `avatarSeed` (≤ 64 chars) |
+| PATCH | `/developer/me` | JWT | Updates own profile; validates `name`, `bio` (≤ 500), social URLs and `avatarSeed` (≤ 64); accepts `avatarStyle` |
 | GET | `/skill` | Public | Full catalogue |
 | POST | `/skill` | JWT + `ADMIN` | Creates a skill |
 | POST | `/skill/me` | JWT | Replaces all own skills in one transaction; deduplicates repeated names (case-insensitive) |
@@ -112,7 +112,10 @@ All routes are relative to `/api/v1`.
 | DELETE | `/project/:id` | JWT + owner | Two-step ownership check, then delete |
 
 Project `:id` parameters are validated with `ParseUUIDPipe` (B-API-07); malformed ids
-return 400 before Prisma. Paginated responses are `{ data, meta: { total, page, lastPage } }`.
+return 400 before Prisma. Since Step 29 (B-API-10), `UpdateDeveloperDto` enforces
+`@MaxLength(500)` on `bio`, `@IsUrl()` on the four social URLs (optional, cleared with
+`null`) and `@IsNotEmpty()` on `name`; `RegisterDto` enforces `@IsNotEmpty()` on `name` and
+`username`. Paginated responses are `{ data, meta: { total, page, lastPage } }`.
 Delete and assign operations return `{ message }`. Errors are Nest’s default
 `{ statusCode, message, error }` shape; there is no global exception filter yet
 (B-API-11).
@@ -168,9 +171,11 @@ and runs the seed against the disposable test database.
 
 ## 9. Testing and CI
 
-- **Unit tests (`pnpm test`):** 11 suites, 50 passing tests and 1 `it.todo`, database-free.
+- **Unit tests (`pnpm test`):** 13 suites, 55 passing tests and 1 `it.todo`, database-free.
   `auth.service.spec.ts` covers register/login with hand-rolled Prisma and JWT mocks and
-  real bcrypt; `roles.guard.spec.ts` and `jwt.strategy.spec.ts` cover the auth building
+  real bcrypt; `register.dto.spec.ts` and `update-developer.dto.spec.ts` cover the
+  validation rules (non-empty name/username, bio 500 boundary, URL validation and null
+  clearing); `roles.guard.spec.ts` and `jwt.strategy.spec.ts` cover the auth building
   blocks; `developer.entity.spec.ts` covers the public/own serializer split;
   `app.setup.spec.ts` covers CORS origin resolution by `NODE_ENV`;
   `developer.service.spec.ts`, `project.service.spec.ts` and `skill.service.spec.ts`
@@ -180,14 +185,16 @@ and runs the seed against the disposable test database.
   non-empty schemas, bearer metadata, public profile without `email`, featured `limit`
   bounds and project `:id` 400 responses).
 - **The remaining todo is debt:** mixed-case skill duplicates (issue #59).
-- **E2E (`pnpm test:e2e`):** 3 suites / 35 tests; boots the real `AppModule` through
+- **E2E (`pnpm test:e2e`):** 3 suites / 38 tests; boots the real `AppModule` through
   `configureApp` and covers register/login, `GET /developer`, the featured `limit` validation
-  (1 and 50 accepted, default 6, invalid values 400), the public profile omitting
-  `email` while `/developer/me` returns the own email, the 401/200 on `GET /developer/me`,
-  the 401 on `PATCH /developer/me`, the 200 that persists `avatarStyle` and `avatarSeed`
-  (plus their 400 validation), the 403 on `POST /skill` as a normal user, the transactional
-  skill replacement (repeated names deduplicated; a forced database failure rolls back and
-  keeps the previous skills), the 400 for an
+  (1 and 50 accepted, default 6, invalid values 400), the profile DTO validation (`bio`
+  ≤ 500 with the 500 boundary accepted, social URLs with invalid values returning 400),
+  non-empty `name`/`username` on profile update and registration, the public profile
+  omitting `email` while `/developer/me` returns the own email, the 401/200 on
+  `GET /developer/me`, the 401 on `PATCH /developer/me`, the 200 that persists
+  `avatarStyle` and `avatarSeed` (plus their 400 validation), the 403 on `POST /skill` as
+  a normal user, the transactional skill replacement (repeated names deduplicated; a
+  forced database failure rolls back and keeps the previous skills), the 400 for an
   unknown DTO field, the project UUID validation (`GET`/`PATCH`/`DELETE /project/:id`
   return 400 for malformed ids; a valid UUIDv7 reaches the service and returns 404 when
   missing), CORS (`test/cors.e2e-spec.ts`: localhost/`127.0.0.1` and production
