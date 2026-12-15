@@ -60,8 +60,10 @@ is reused by the e2e harness so tests exercise production behavior:
 - Express `trust proxy` is set to `loopback` only: production sits behind nginx on the same
   host, so `req.ip` comes from `X-Forwarded-For` for loopback connections while direct
   clients cannot spoof the header.
-- CORS with `origin: ['https://opencodex.app', 'https://cv.opencodex.app']` and
-  `credentials: true`. Local development origins are not allowed yet (ROADMAP B-API-05).
+- CORS resolves origins from `NODE_ENV` (`resolveCorsOrigins`): `production` allows
+  only `https://opencodex.app` and `https://cv.opencodex.app`; any other value
+  (development, test or unset) also allows `http://localhost:3000` and
+  `http://127.0.0.1:3000`. `credentials: true` is unchanged (B-API-05 / Step 25).
 - `helmet` with `crossOriginResourcePolicy: 'cross-origin'`.
 - `ValidationPipe({ whitelist: true, forbidNonWhitelisted: true, transform: true })`:
   an undeclared field is a 400, not silently ignored.
@@ -163,10 +165,11 @@ and runs the seed against the disposable test database.
 
 ## 9. Testing and CI
 
-- **Unit tests (`pnpm test`):** 10 suites, 41 passing tests and 2 `it.todo`, database-free.
+- **Unit tests (`pnpm test`):** 11 suites, 45 passing tests and 2 `it.todo`, database-free.
   `auth.service.spec.ts` covers register/login with hand-rolled Prisma and JWT mocks and
   real bcrypt; `roles.guard.spec.ts` and `jwt.strategy.spec.ts` cover the auth building
   blocks; `developer.entity.spec.ts` covers the public/own serializer split;
+  `app.setup.spec.ts` covers CORS origin resolution by `NODE_ENV`;
   `developer.service.spec.ts`, `project.service.spec.ts` and `skill.service.spec.ts`
   cover filters, pagination, ownership, duplicates and missing records.
   `app.controller.spec.ts` covers the hello response; `prisma.service.spec.ts` is a
@@ -174,15 +177,18 @@ and runs the seed against the disposable test database.
   non-empty schemas, bearer metadata, public profile without `email`).
 - **The two todos are debt:** mixed-case skill duplicates (issue #59) and the
   non-transactional skill replacement (B-API-08 / Step 28).
-- **E2E (`pnpm test:e2e`):** boots the real `AppModule` through `configureApp` and covers
-  register/login, `GET /developer`, the public profile omitting `email` while
-  `/developer/me` returns the own email, the 401/200 on `GET /developer/me`, the 401 on
-  `PATCH /developer/me`, the 200 that persists `avatarStyle` and `avatarSeed` (plus their
-  400 validation), the 403 on `POST /skill` as a normal user, the 400 for an unknown DTO
-  field and the rate limits (20 allowed requests on the global default, 21st 429;
-  public developer reads allow 120 on `GET /developer/:username` and `GET /developer` and
-  60 on `GET /developer/featured` before 429; auth, own-profile and mutation routes stay at
-  20; independent client IPs via `X-Forwarded-For` through the trusted loopback proxy).
+- **E2E (`pnpm test:e2e`):** 3 suites / 28 tests; boots the real `AppModule` through
+  `configureApp` and covers register/login, `GET /developer`, the public profile omitting
+  `email` while `/developer/me` returns the own email, the 401/200 on `GET /developer/me`,
+  the 401 on `PATCH /developer/me`, the 200 that persists `avatarStyle` and `avatarSeed`
+  (plus their 400 validation), the 403 on `POST /skill` as a normal user, the 400 for an
+  unknown DTO field, CORS (`test/cors.e2e-spec.ts`: localhost/`127.0.0.1` and production
+  origins allowed outside production with credentials, unknown origins rejected,
+  `NODE_ENV=production` excludes localhost while keeping the production origins) and the
+  rate limits (20 allowed requests on the global default, 21st 429; public developer
+  reads allow 120 on `GET /developer/:username` and `GET /developer` and 60 on
+  `GET /developer/featured` before 429; auth, own-profile and mutation routes stay at 20;
+  independent client IPs via `X-Forwarded-For` through the trusted loopback proxy).
   `test/global-setup.ts`
   applies migrations and seeds the database; the harness fails closed without
   `TEST_DATABASE_URL`, with `NODE_ENV=production`, when it resolves to the same database as
@@ -204,8 +210,10 @@ and runs the seed against the disposable test database.
 - **Run:** `pnpm start:prod` runs `node dist/main`; PM2 wraps it on the VPS.
 - **Migrations:** `pnpm prisma:deploy` in the deploy sequence; `prisma migrate dev` only
   on local databases you can reset.
-- **Environment:** `DATABASE_URL`, `JWT_SECRET_KEY`, `PORT`; `SEED_ADMIN_*` only for
-  development/test seeding; `TEST_DATABASE_URL` for e2e. `.env` is untracked.
+- **Environment:** `DATABASE_URL`, `JWT_SECRET_KEY`, `PORT`, `NODE_ENV` (must be
+  `production` on production servers; gates the CORS allowlist and the seed guard);
+  `SEED_ADMIN_*` only for development/test seeding; `TEST_DATABASE_URL` for e2e.
+  `.env` is untracked.
 - **Deploy and rollback:** see the workspace `../RUNBOOK.md`. Current limitation: no
   health endpoint and no versioned PM2 ecosystem file. Rate limiting requires nginx to
   connect over loopback and overwrite `X-Forwarded-For` with the verified client IP
