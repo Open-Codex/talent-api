@@ -118,9 +118,16 @@ return 400 before Prisma. Since Step 29 (B-API-10), `UpdateDeveloperDto` enforce
 `name: null` while allowing the field to be omitted from a partial PATCH. `RegisterDto`
 enforces `@IsNotEmpty()` + `@Matches(/\S/)` on `name` and `username`. Paginated responses
 are `{ data, meta: { total, page, lastPage } }`.
-Delete and assign operations return `{ message }`. Errors are Nest’s default
-`{ statusCode, message, error }` shape; there is no global exception filter yet
-(B-API-11).
+Delete and assign operations return `{ message }`. Every error response uses the stable
+shape produced by the global exception filter (B-API-11): `{ statusCode, message, error,
+code }`. `message` is a string or an array of validation messages, `error` is the HTTP
+reason phrase, and `code` is one of `VALIDATION_ERROR` (400), `UNAUTHORIZED` (401),
+`FORBIDDEN` (403), `NOT_FOUND` (404), `CONFLICT` (409), `RATE_LIMITED` (429) or
+`INTERNAL_ERROR` (500), with `HTTP_ERROR` as the fallback for other 4xx statuses (other
+5xx statuses map to `INTERNAL_ERROR`). Unexpected exceptions return a generic 500
+`Internal server error` without leaking details; the real error is logged server-side.
+Throttler headers (`Retry-After`, `X-RateLimit-*`) are preserved on 429. Swagger documents
+`code` in `ErrorResponseDto`.
 
 ## 7. Authentication and authorization
 
@@ -173,21 +180,25 @@ and runs the seed against the disposable test database.
 
 ## 9. Testing and CI
 
-- **Unit tests (`pnpm test`):** 13 suites, 55 passing tests and 1 `it.todo`, database-free.
+- **Unit tests (`pnpm test`):** 14 suites, 64 passing tests and 1 `it.todo`, database-free.
   `auth.service.spec.ts` covers register/login with hand-rolled Prisma and JWT mocks and
   real bcrypt; `register.dto.spec.ts` and `update-developer.dto.spec.ts` cover the
   validation rules (empty and whitespace-only names/usernames, null profile name, bio 500
   boundary, URL validation and null clearing); `roles.guard.spec.ts` and `jwt.strategy.spec.ts` cover the auth building
   blocks; `developer.entity.spec.ts` covers the public/own serializer split;
   `app.setup.spec.ts` covers CORS origin resolution by `NODE_ENV`;
+  `http-exception.filter.spec.ts` covers the global error filter (status/message mapping,
+  validation message arrays, stable codes, 429 normalization, fallback code, generic 500
+  without leaking details and server-side logging);
   `developer.service.spec.ts`, `project.service.spec.ts` and `skill.service.spec.ts`
   cover filters, pagination, ownership, duplicates and missing records.
   `app.controller.spec.ts` covers the hello response; `prisma.service.spec.ts` is a
   smoke test; `openapi.spec.ts` validates the contract (paths, unique `operationId`s,
   non-empty schemas, bearer metadata, public profile without `email`, featured `limit`
-  bounds and project `:id` 400 responses).
+  bounds and project `:id` 400 responses, and the stable error shape with its `code`
+  enum on every documented error response).
 - **The remaining todo is debt:** mixed-case skill duplicates (issue #59).
-- **E2E (`pnpm test:e2e`):** 3 suites / 39 tests; boots the real `AppModule` through
+- **E2E (`pnpm test:e2e`):** 4 suites / 46 tests; boots the real `AppModule` through
   `configureApp` and covers register/login, `GET /developer`, the featured `limit` validation
   (1 and 50 accepted, default 6, invalid values 400), the profile DTO validation (`bio`
   ≤ 500 with the 500 boundary accepted, social URLs with invalid values returning 400 and
@@ -200,14 +211,16 @@ and runs the seed against the disposable test database.
   forced database failure rolls back and keeps the previous skills), the 400 for an
   unknown DTO field, the project UUID validation (`GET`/`PATCH`/`DELETE /project/:id`
   return 400 for malformed ids; a valid UUIDv7 reaches the service and returns 404 when
-  missing), CORS (`test/cors.e2e-spec.ts`: localhost/`127.0.0.1` and production
-  origins allowed outside production with credentials, unknown origins rejected,
-  `NODE_ENV=production` excludes localhost while keeping the production origins) and the
-  rate limits (20 allowed requests on the global default, 21st 429; public developer
-  reads allow 120 on `GET /developer/:username` and `GET /developer` and 60 on
-  `GET /developer/featured` before 429; auth, own-profile and mutation routes stay at 20;
-  independent client IPs via `X-Forwarded-For` through the trusted loopback proxy).
-  `test/global-setup.ts`
+  missing), the stable error format (`test/error-format.e2e-spec.ts`: 400/401/403/404/409
+  and unknown routes carry `{ statusCode, message, error, code }`, and an unexpected error
+  returns a generic 500 without leaking details), CORS (`test/cors.e2e-spec.ts`:
+  localhost/`127.0.0.1` and production origins allowed outside production with
+  credentials, unknown origins rejected, `NODE_ENV=production` excludes localhost while
+  keeping the production origins) and the rate limits (20 allowed requests on the global
+  default, 21st 429 with `RATE_LIMITED`; public developer reads allow 120 on
+  `GET /developer/:username` and `GET /developer` and 60 on `GET /developer/featured`
+  before 429; auth, own-profile and mutation routes stay at 20; independent client IPs
+  via `X-Forwarded-For` through the trusted loopback proxy). `test/global-setup.ts`
   applies migrations and seeds the database; the harness fails closed without
   `TEST_DATABASE_URL`, with `NODE_ENV=production`, when it resolves to the same database as
   `DATABASE_URL`, or when a spec contains a focused test.
@@ -259,7 +272,7 @@ See the limitation table in [`README.md`](./README.md#known-limitations) for the
 list with roadmap IDs. Structural debt worth calling out:
 
 - `Project.developerId` and `Cv.developerId` have no indexes.
-- No environment validation and no global exception filter.
+- No environment validation.
 - Swagger is publicly exposed in production.
 - `GET /developer/:username` uses a wide `include` and filters `passwordHash` only at
   serialization time.
