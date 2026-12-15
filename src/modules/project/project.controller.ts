@@ -6,6 +6,7 @@ import {
 	Delete,
 	Body,
 	Param,
+	ParseUUIDPipe,
 	UseGuards,
 } from '@nestjs/common';
 import { ProjectService } from './project.service';
@@ -93,6 +94,10 @@ export class ProjectController {
 		description: 'Project profile',
 		type: ProjectResponseDto,
 	})
+	@ApiBadRequestResponse({
+		description: 'Invalid project ID',
+		type: ErrorResponseDto,
+	})
 	@ApiUnauthorizedResponse({
 		description: 'Missing or invalid token',
 		type: ErrorResponseDto,
@@ -101,7 +106,7 @@ export class ProjectController {
 		description: 'Project not found',
 		type: ErrorResponseDto,
 	})
-	findByProjectId(@Param('id') id: string) {
+	findByProjectId(@Param('id', ParseUUIDPipe) id: string) {
 		return this.projectService.findByProjectId(id);
 	}
 
@@ -121,7 +126,7 @@ export class ProjectController {
 		type: ProjectResponseDto,
 	})
 	@ApiBadRequestResponse({
-		description: 'Invalid payload',
+		description: 'Invalid project ID or payload',
 		type: ErrorResponseDto,
 	})
 	@ApiUnauthorizedResponse({
@@ -138,7 +143,7 @@ export class ProjectController {
 	})
 	update(
 		@CurrentUser() user: AuthenticatedUser,
-		@Param('id') id: string,
+		@Param('id', ParseUUIDPipe) id: string,
 		@Body() dto: UpdateProjectDto,
 	) {
 		return this.projectService.updateProject(user.userId, id, dto);
@@ -159,6 +164,10 @@ export class ProjectController {
 		description: 'Project deleted',
 		type: MessageResponseDto,
 	})
+	@ApiBadRequestResponse({
+		description: 'Invalid project ID',
+		type: ErrorResponseDto,
+	})
 	@ApiUnauthorizedResponse({
 		description: 'Missing or invalid token',
 		type: ErrorResponseDto,
@@ -171,7 +180,10 @@ export class ProjectController {
 		description: 'Project not found',
 		type: ErrorResponseDto,
 	})
-	remove(@CurrentUser() user: AuthenticatedUser, @Param('id') id: string) {
+	remove(
+		@CurrentUser() user: AuthenticatedUser,
+		@Param('id', ParseUUIDPipe) id: string,
+	) {
 		return this.projectService.removeProject(user.userId, id);
 	}
 }

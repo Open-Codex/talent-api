@@ -107,12 +107,15 @@ All routes are relative to `/api/v1`.
 | POST | `/skill/me` | JWT | Replaces all own skills; not transactional until B-API-08 |
 | POST | `/project` | JWT | Creates a project |
 | GET | `/project/me` | JWT | Own projects |
+| GET | `/project/:id` | JWT | Project profile |
 | PATCH | `/project/:id` | JWT + owner | Two-step ownership check, then update |
 | DELETE | `/project/:id` | JWT + owner | Two-step ownership check, then delete |
 
-Paginated responses are `{ data, meta: { total, page, lastPage } }`. Delete and assign
-operations return `{ message }`. Errors are Nest’s default `{ statusCode, message, error }`
-shape; there is no global exception filter yet (B-API-11).
+Project `:id` parameters are validated with `ParseUUIDPipe` (B-API-07); malformed ids
+return 400 before Prisma. Paginated responses are `{ data, meta: { total, page, lastPage } }`.
+Delete and assign operations return `{ message }`. Errors are Nest’s default
+`{ statusCode, message, error }` shape; there is no global exception filter yet
+(B-API-11).
 
 ## 7. Authentication and authorization
 
@@ -165,7 +168,7 @@ and runs the seed against the disposable test database.
 
 ## 9. Testing and CI
 
-- **Unit tests (`pnpm test`):** 11 suites, 47 passing tests and 2 `it.todo`, database-free.
+- **Unit tests (`pnpm test`):** 11 suites, 48 passing tests and 2 `it.todo`, database-free.
   `auth.service.spec.ts` covers register/login with hand-rolled Prisma and JWT mocks and
   real bcrypt; `roles.guard.spec.ts` and `jwt.strategy.spec.ts` cover the auth building
   blocks; `developer.entity.spec.ts` covers the public/own serializer split;
@@ -174,16 +177,19 @@ and runs the seed against the disposable test database.
   cover filters, pagination, ownership, duplicates and missing records.
   `app.controller.spec.ts` covers the hello response; `prisma.service.spec.ts` is a
   smoke test; `openapi.spec.ts` validates the contract (paths, unique `operationId`s,
-  non-empty schemas, bearer metadata, public profile without `email`).
+  non-empty schemas, bearer metadata, public profile without `email`, featured `limit`
+  bounds and project `:id` 400 responses).
 - **The two todos are debt:** mixed-case skill duplicates (issue #59) and the
   non-transactional skill replacement (B-API-08 / Step 28).
-- **E2E (`pnpm test:e2e`):** 3 suites / 30 tests; boots the real `AppModule` through
+- **E2E (`pnpm test:e2e`):** 3 suites / 32 tests; boots the real `AppModule` through
   `configureApp` and covers register/login, `GET /developer`, the featured `limit` validation
   (1 and 50 accepted, default 6, invalid values 400), the public profile omitting
   `email` while `/developer/me` returns the own email, the 401/200 on `GET /developer/me`,
   the 401 on `PATCH /developer/me`, the 200 that persists `avatarStyle` and `avatarSeed`
   (plus their 400 validation), the 403 on `POST /skill` as a normal user, the 400 for an
-  unknown DTO field, CORS (`test/cors.e2e-spec.ts`: localhost/`127.0.0.1` and production
+  unknown DTO field, the project UUID validation (`GET`/`PATCH`/`DELETE /project/:id`
+  return 400 for malformed ids; a valid UUIDv7 reaches the service and returns 404 when
+  missing), CORS (`test/cors.e2e-spec.ts`: localhost/`127.0.0.1` and production
   origins allowed outside production with credentials, unknown origins rejected,
   `NODE_ENV=production` excludes localhost while keeping the production origins) and the
   rate limits (20 allowed requests on the global default, 21st 429; public developer

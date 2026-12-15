@@ -275,6 +275,45 @@ describe('API e2e (real database)', () => {
 			.expect(403);
 	});
 
+	it('rejects malformed project ids with 400 on GET, PATCH and DELETE', async () => {
+		const token = await loginSeedDeveloper();
+		const invalidId = 'not-a-uuid';
+
+		const getResponse = await request(app.getHttpServer())
+			.get(`/api/v1/project/${invalidId}`)
+			.set('Authorization', `Bearer ${token}`)
+			.expect(400);
+		expect(
+			JSON.stringify((getResponse.body as ValidationErrorResponse).message),
+		).toContain('uuid');
+
+		const patchResponse = await request(app.getHttpServer())
+			.patch(`/api/v1/project/${invalidId}`)
+			.set('Authorization', `Bearer ${token}`)
+			.send({ title: 'Renamed' })
+			.expect(400);
+		expect(
+			JSON.stringify((patchResponse.body as ValidationErrorResponse).message),
+		).toContain('uuid');
+
+		const deleteResponse = await request(app.getHttpServer())
+			.delete(`/api/v1/project/${invalidId}`)
+			.set('Authorization', `Bearer ${token}`)
+			.expect(400);
+		expect(
+			JSON.stringify((deleteResponse.body as ValidationErrorResponse).message),
+		).toContain('uuid');
+	});
+
+	it('accepts a valid UUIDv7 project id and returns 404 when the project does not exist', async () => {
+		const token = await loginSeedDeveloper();
+
+		await request(app.getHttpServer())
+			.get('/api/v1/project/0190f3c2-8f2a-7c3e-9b1a-2d4e6f8a0b1c')
+			.set('Authorization', `Bearer ${token}`)
+			.expect(404);
+	});
+
 	it('rejects an unknown DTO field', async () => {
 		const response = await request(app.getHttpServer())
 			.post('/api/v1/auth/register')
