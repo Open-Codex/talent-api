@@ -3,6 +3,7 @@ import {
 	ConflictException,
 	NotFoundException,
 } from '@nestjs/common';
+import type { Skill } from '@prisma/client';
 import { PrismaService } from 'src/prisma/prisma.service';
 import { CreateSkillDto } from './dto/create-skill.dto';
 
@@ -34,27 +35,54 @@ export class SkillService {
 	}
 
 	async assignSkillsToDeveloper(userId: string, skills: string[]) {
+		const normalizedNames = [
+			...new Set(skills.map((name) => name.toLocaleLowerCase())),
+		];
+
 		const existingSkills = await this.prisma.skill.findMany({
 			where: {
 				name: {
-					in: skills.map((s) => s.toLocaleLowerCase()),
+					in: normalizedNames,
+					mode: 'insensitive',
 				},
 			},
 		});
 
-		if (existingSkills.length !== skills.length) {
-			throw new NotFoundException('One or more skills not found');
+		const skillsByName = new Map<string, Skill>();
+
+		for (const skill of existingSkills) {
+			const key = skill.name.toLocaleLowerCase();
+
+			if (!skillsByName.has(key)) {
+				skillsByName.set(key, skill);
+			}
 		}
 
-		await this.prisma.developerSkill.deleteMany({
-			where: { developerId: userId },
-		});
+		const resolvedSkills: Skill[] = [];
 
-		await this.prisma.developerSkill.createMany({
-			data: existingSkills.map((skill) => ({
-				developerId: userId,
-				skillId: skill.id,
-			})),
+		for (const name of normalizedNames) {
+			const skill = skillsByName.get(name);
+
+			if (!skill) {
+				throw new NotFoundException('One or more skills not found');
+			}
+
+			resolvedSkills.push(skill);
+		}
+
+		await this.prisma.$transaction(async (tx) => {
+			await tx.developerSkill.deleteMany({
+				where: { developerId: userId },
+			});
+
+			if (resolvedSkills.length > 0) {
+				await tx.developerSkill.createMany({
+					data: resolvedSkills.map((skill) => ({
+						developerId: userId,
+						skillId: skill.id,
+					})),
+				});
+			}
 		});
 
 		return { message: 'Skills updated successfully' };

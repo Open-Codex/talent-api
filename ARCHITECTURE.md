@@ -104,7 +104,7 @@ All routes are relative to `/api/v1`.
 | PATCH | `/developer/me` | JWT | Updates own profile; accepts `avatarStyle` and `avatarSeed` (≤ 64 chars) |
 | GET | `/skill` | Public | Full catalogue |
 | POST | `/skill` | JWT + `ADMIN` | Creates a skill |
-| POST | `/skill/me` | JWT | Replaces all own skills; not transactional until B-API-08 |
+| POST | `/skill/me` | JWT | Replaces all own skills in one transaction; deduplicates repeated names (case-insensitive) |
 | POST | `/project` | JWT | Creates a project |
 | GET | `/project/me` | JWT | Own projects |
 | GET | `/project/:id` | JWT | Project profile |
@@ -168,7 +168,7 @@ and runs the seed against the disposable test database.
 
 ## 9. Testing and CI
 
-- **Unit tests (`pnpm test`):** 11 suites, 48 passing tests and 2 `it.todo`, database-free.
+- **Unit tests (`pnpm test`):** 11 suites, 50 passing tests and 1 `it.todo`, database-free.
   `auth.service.spec.ts` covers register/login with hand-rolled Prisma and JWT mocks and
   real bcrypt; `roles.guard.spec.ts` and `jwt.strategy.spec.ts` cover the auth building
   blocks; `developer.entity.spec.ts` covers the public/own serializer split;
@@ -179,14 +179,15 @@ and runs the seed against the disposable test database.
   smoke test; `openapi.spec.ts` validates the contract (paths, unique `operationId`s,
   non-empty schemas, bearer metadata, public profile without `email`, featured `limit`
   bounds and project `:id` 400 responses).
-- **The two todos are debt:** mixed-case skill duplicates (issue #59) and the
-  non-transactional skill replacement (B-API-08 / Step 28).
-- **E2E (`pnpm test:e2e`):** 3 suites / 32 tests; boots the real `AppModule` through
+- **The remaining todo is debt:** mixed-case skill duplicates (issue #59).
+- **E2E (`pnpm test:e2e`):** 3 suites / 34 tests; boots the real `AppModule` through
   `configureApp` and covers register/login, `GET /developer`, the featured `limit` validation
   (1 and 50 accepted, default 6, invalid values 400), the public profile omitting
   `email` while `/developer/me` returns the own email, the 401/200 on `GET /developer/me`,
   the 401 on `PATCH /developer/me`, the 200 that persists `avatarStyle` and `avatarSeed`
-  (plus their 400 validation), the 403 on `POST /skill` as a normal user, the 400 for an
+  (plus their 400 validation), the 403 on `POST /skill` as a normal user, the transactional
+  skill replacement (repeated names deduplicated; a forced database failure rolls back and
+  keeps the previous skills), the 400 for an
   unknown DTO field, the project UUID validation (`GET`/`PATCH`/`DELETE /project/:id`
   return 400 for malformed ids; a valid UUIDv7 reaches the service and returns 404 when
   missing), CORS (`test/cors.e2e-spec.ts`: localhost/`127.0.0.1` and production
