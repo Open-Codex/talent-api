@@ -17,6 +17,7 @@ export class DeveloperService {
 			seniority,
 			status,
 			role,
+			remoteOk,
 		} = query;
 		const skip = (page - 1) * limit;
 		const where: Prisma.DeveloperWhereInput = {};
@@ -58,6 +59,10 @@ export class DeveloperService {
 				contains: role,
 				mode: 'insensitive',
 			};
+		}
+
+		if (remoteOk !== undefined) {
+			where.remoteOk = remoteOk;
 		}
 
 		const [data, total] = await Promise.all([

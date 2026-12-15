@@ -106,6 +106,7 @@ describe('DeveloperService', () => {
 				seniority: 'SENIOR',
 				status: 'AVAILABLE',
 				role: 'Frontend',
+				remoteOk: true,
 			};
 			prismaMock.developer.findMany.mockResolvedValue([]);
 			prismaMock.developer.count.mockResolvedValue(11);
@@ -129,10 +130,25 @@ describe('DeveloperService', () => {
 					},
 				},
 				role: { contains: 'Frontend', mode: 'insensitive' },
+				remoteOk: true,
 			});
 			expect(findManyArgs.skip).toBe(5);
 			expect(findManyArgs.take).toBe(5);
 			expect(result.meta).toEqual({ total: 11, page: 2, lastPage: 3 });
+		});
+
+		it('filters by remoteOk=false when explicitly requested', async () => {
+			prismaMock.developer.findMany.mockResolvedValue([]);
+			prismaMock.developer.count.mockResolvedValue(0);
+
+			await service.findAll({ remoteOk: false });
+
+			const findManyArgs = prismaMock.developer.findMany.mock.calls[0][0];
+
+			expect(findManyArgs.where).toEqual({ remoteOk: false });
+			expect(prismaMock.developer.count).toHaveBeenCalledWith({
+				where: { remoteOk: false },
+			});
 		});
 	});
 

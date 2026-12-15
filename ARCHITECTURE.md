@@ -97,7 +97,7 @@ All routes are relative to `/api/v1`.
 | GET | `/` | Public | Hello World; used as a liveness probe |
 | POST | `/auth/register` | Public | 201, returns `{ access_token }` |
 | POST | `/auth/login` | Public | 200, returns `{ access_token }` |
-| GET | `/developer` | Public | `page`, `limit` 1–50, `stack` CSV, `location`, `seniority`, `status`, `role` |
+| GET | `/developer` | Public | `page`, `limit` 1–50, `stack` CSV, `location`, `seniority`, `status`, `role`, `remoteOk` (boolean `true`/`false`) |
 | GET | `/developer/featured` | Public | `limit` 1–50 (default 6); 400 on invalid values |
 | GET | `/developer/:username` | Public | Skills and projects included; serialized with `DeveloperPublicEntity` (no `email`) |
 | GET | `/developer/me` | JWT | Own full profile with skills, projects and own `email`; 401 without or with an invalid token |
@@ -180,7 +180,7 @@ and runs the seed against the disposable test database.
 
 ## 9. Testing and CI
 
-- **Unit tests (`pnpm test`):** 14 suites, 64 passing tests and 1 `it.todo`, database-free.
+- **Unit tests (`pnpm test`):** 14 suites, 66 passing tests and 1 `it.todo`, database-free.
   `auth.service.spec.ts` covers register/login with hand-rolled Prisma and JWT mocks and
   real bcrypt; `register.dto.spec.ts` and `update-developer.dto.spec.ts` cover the
   validation rules (empty and whitespace-only names/usernames, null profile name, bio 500
@@ -191,15 +191,17 @@ and runs the seed against the disposable test database.
   validation message arrays, stable codes, 429 normalization, fallback code, generic 500
   without leaking details and server-side logging);
   `developer.service.spec.ts`, `project.service.spec.ts` and `skill.service.spec.ts`
-  cover filters, pagination, ownership, duplicates and missing records.
+  cover filters (including `remoteOk` true/false), pagination, ownership, duplicates and
+  missing records.
   `app.controller.spec.ts` covers the hello response; `prisma.service.spec.ts` is a
   smoke test; `openapi.spec.ts` validates the contract (paths, unique `operationId`s,
   non-empty schemas, login success status 200, bearer metadata, public profile without `email`, featured `limit`
-  bounds and project `:id` 400 responses, and the stable error shape with its `code`
+  bounds, the `remoteOk` query parameter and project `:id` 400 responses, and the stable error shape with its `code`
   enum on every documented error response).
 - **The remaining todo is debt:** mixed-case skill duplicates (issue #59).
-- **E2E (`pnpm test:e2e`):** 4 suites / 46 tests; boots the real `AppModule` through
-  `configureApp` and covers register (201) and login (200), `GET /developer`, the featured `limit` validation
+- **E2E (`pnpm test:e2e`):** 4 suites / 47 tests; boots the real `AppModule` through
+  `configureApp` and covers register (201) and login (200), `GET /developer` (including
+  `remoteOk=true`/`false` filtering and 400 for invalid values), the featured `limit` validation
   (1 and 50 accepted, default 6, invalid values 400), the profile DTO validation (`bio`
   ≤ 500 with the 500 boundary accepted, social URLs with invalid values returning 400 and
   cleared with `null` persisted), empty/null/whitespace-only profile names and empty or
