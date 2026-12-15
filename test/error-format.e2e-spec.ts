@@ -60,7 +60,7 @@ describe('Error response format (e2e)', () => {
 				email: E2E_SEED_DEVELOPER_EMAIL,
 				password: E2E_SEED_PASSWORD,
 			})
-			.expect(201);
+			.expect(200);
 		const token = (loginResponse.body as { access_token: string }).access_token;
 
 		const response = await request(app.getHttpServer())

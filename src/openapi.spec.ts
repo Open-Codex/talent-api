@@ -18,7 +18,7 @@ const API_PREFIX = '/api/v1';
 const EXPECTED_OPERATIONS: Record<string, string> = {
 	[`GET ${API_PREFIX}`]: '200',
 	[`POST ${API_PREFIX}/auth/register`]: '201',
-	[`POST ${API_PREFIX}/auth/login`]: '201',
+	[`POST ${API_PREFIX}/auth/login`]: '200',
 	[`GET ${API_PREFIX}/developer`]: '200',
 	[`GET ${API_PREFIX}/developer/featured`]: '200',
 	[`GET ${API_PREFIX}/developer/me`]: '200',
