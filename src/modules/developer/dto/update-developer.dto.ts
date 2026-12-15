@@ -3,6 +3,8 @@ import {
 	IsString,
 	IsBoolean,
 	IsInt,
+	IsNotEmpty,
+	IsUrl,
 	Min,
 	MaxLength,
 	IsEnum,
@@ -17,6 +19,7 @@ export class UpdateDeveloperDto {
 	})
 	@IsOptional()
 	@IsString()
+	@IsNotEmpty()
 	name?: string;
 
 	@ApiPropertyOptional({
@@ -43,6 +46,7 @@ export class UpdateDeveloperDto {
 	})
 	@IsOptional()
 	@IsString()
+	@MaxLength(500)
 	bio?: string;
 
 	@ApiPropertyOptional({
@@ -104,7 +108,7 @@ export class UpdateDeveloperDto {
 		example: 'https://github.com/jane-doe',
 	})
 	@IsOptional()
-	@IsString()
+	@IsUrl()
 	githubUrl?: string;
 
 	@ApiPropertyOptional({
@@ -113,7 +117,7 @@ export class UpdateDeveloperDto {
 		example: 'https://www.linkedin.com/in/jane-doe',
 	})
 	@IsOptional()
-	@IsString()
+	@IsUrl()
 	linkedinUrl?: string;
 
 	@ApiPropertyOptional({
@@ -122,7 +126,7 @@ export class UpdateDeveloperDto {
 		example: 'https://x.com/jane_doe',
 	})
 	@IsOptional()
-	@IsString()
+	@IsUrl()
 	twitterUrl?: string;
 
 	@ApiPropertyOptional({
@@ -131,6 +135,6 @@ export class UpdateDeveloperDto {
 		example: 'https://jane.dev',
 	})
 	@IsOptional()
-	@IsString()
+	@IsUrl()
 	portfolioUrl?: string;
 }

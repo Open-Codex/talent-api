@@ -286,6 +286,89 @@ describe('API e2e (real database)', () => {
 		).toBe(true);
 	});
 
+	it('rejects a bio longer than 500 characters and accepts the 500-character boundary', async () => {
+		const token = await loginSeedDeveloper();
+		const tooLong = await request(app.getHttpServer())
+			.patch('/api/v1/developer/me')
+			.set('Authorization', `Bearer ${token}`)
+			.send({ bio: 'x'.repeat(501) })
+			.expect(400);
+		const body = tooLong.body as ValidationErrorResponse;
+		const messages = Array.isArray(body.message) ? body.message : [];
+
+		expect(
+			messages.some(
+				(message) => message.includes('bio') && message.includes('500'),
+			),
+		).toBe(true);
+
+		const boundary = await request(app.getHttpServer())
+			.patch('/api/v1/developer/me')
+			.set('Authorization', `Bearer ${token}`)
+			.send({ bio: 'x'.repeat(500) })
+			.expect(200);
+
+		expect((boundary.body as { bio: string }).bio).toBe('x'.repeat(500));
+	});
+
+	it('rejects invalid social URLs with 400', async () => {
+		const token = await loginSeedDeveloper();
+
+		for (const field of [
+			'githubUrl',
+			'linkedinUrl',
+			'twitterUrl',
+			'portfolioUrl',
+		]) {
+			const response = await request(app.getHttpServer())
+				.patch('/api/v1/developer/me')
+				.set('Authorization', `Bearer ${token}`)
+				.send({ [field]: 'not a valid url' })
+				.expect(400);
+			const body = response.body as ValidationErrorResponse;
+			const messages = Array.isArray(body.message) ? body.message : [];
+
+			expect(
+				messages.some(
+					(message) => message.includes(field) && message.includes('URL'),
+				),
+			).toBe(true);
+		}
+	});
+
+	it('rejects empty name and username', async () => {
+		const token = await loginSeedDeveloper();
+		const patchResponse = await request(app.getHttpServer())
+			.patch('/api/v1/developer/me')
+			.set('Authorization', `Bearer ${token}`)
+			.send({ name: '' })
+			.expect(400);
+		const patchBody = patchResponse.body as ValidationErrorResponse;
+		const patchMessages = Array.isArray(patchBody.message)
+			? patchBody.message
+			: [];
+
+		expect(patchMessages.some((message) => message.includes('name'))).toBe(
+			true,
+		);
+
+		for (const field of ['name', 'username'] as const) {
+			const response = await request(app.getHttpServer())
+				.post('/api/v1/auth/register')
+				.send({
+					...registration,
+					email: `e2e-empty-${field}-${suffix}@opencodex.test`,
+					username: `e2e-empty-${field}-${suffix}`,
+					[field]: '',
+				})
+				.expect(400);
+			const body = response.body as ValidationErrorResponse;
+			const messages = Array.isArray(body.message) ? body.message : [];
+
+			expect(messages.some((message) => message.includes(field))).toBe(true);
+		}
+	});
+
 	it('forbids a normal user from creating a skill', async () => {
 		const loginResponse = await request(app.getHttpServer())
 			.post('/api/v1/auth/login')
