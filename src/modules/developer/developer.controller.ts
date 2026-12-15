@@ -1,4 +1,5 @@
 import { Body, Controller, Get, Param, Patch, UseGuards } from '@nestjs/common';
+import { minutes, Throttle } from '@nestjs/throttler';
 import { DeveloperService } from './developer.service';
 import {
 	ApiTags,
@@ -37,6 +38,7 @@ export class DeveloperController {
 	constructor(private readonly developerService: DeveloperService) {}
 
 	@Get()
+	@Throttle({ default: { limit: 120, ttl: minutes(1) } })
 	@Serialize(DeveloperPublicEntity)
 	@ApiOperation({
 		summary: 'List developers',
@@ -55,6 +57,7 @@ export class DeveloperController {
 	}
 
 	@Get('featured')
+	@Throttle({ default: { limit: 60, ttl: minutes(1) } })
 	@Serialize(DeveloperPublicEntity)
 	@ApiOperation({
 		summary: 'Get featured developers',
@@ -100,6 +103,7 @@ export class DeveloperController {
 	}
 
 	@Get(':username')
+	@Throttle({ default: { limit: 120, ttl: minutes(1) } })
 	@Serialize(DeveloperPublicEntity)
 	@ApiOperation({
 		summary: 'Get a developer public profile',
