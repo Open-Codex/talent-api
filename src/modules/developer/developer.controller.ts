@@ -10,7 +10,6 @@ import {
 	ApiUnauthorizedResponse,
 	ApiNotFoundResponse,
 	ApiParam,
-	ApiQuery,
 } from '@nestjs/swagger';
 import { Serialize } from 'src/common/interceptors/serialize.interceptor';
 import {
@@ -19,6 +18,7 @@ import {
 } from './entities/developer.entity';
 import { Query } from '@nestjs/common';
 import { QueryDeveloperDto } from './dto/query-developers.dto';
+import { FeaturedDevelopersQueryDto } from './dto/featured-developers-query.dto';
 import { JwtAuthGuard } from 'src/common/guards/jwt-auth.guard';
 import { CurrentUser } from 'src/common/decorators/current-user.decorator';
 import type { AuthenticatedUser } from 'src/common/interfaces/authenticated-user.interface';
@@ -63,19 +63,16 @@ export class DeveloperController {
 		summary: 'Get featured developers',
 		operationId: 'listFeaturedDevelopers',
 	})
-	@ApiQuery({
-		name: 'limit',
-		required: false,
-		type: Number,
-		description: 'Maximum number of featured developers',
-		example: 6,
-	})
 	@ApiOkResponse({
 		description: 'Featured developers',
 		type: [DeveloperSummaryDto],
 	})
-	findFeatured(@Query('limit') limit?: string) {
-		return this.developerService.findFeatured(Number(limit) || 6);
+	@ApiBadRequestResponse({
+		description: 'Invalid limit query parameter',
+		type: ErrorResponseDto,
+	})
+	findFeatured(@Query() query: FeaturedDevelopersQueryDto) {
+		return this.developerService.findFeatured(query.limit);
 	}
 
 	@Get('me')

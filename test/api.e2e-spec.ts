@@ -114,6 +114,34 @@ describe('API e2e (real database)', () => {
 		expect(typeof body.meta.lastPage).toBe('number');
 	});
 
+	it('accepts featured limits at the 1-50 boundaries and defaults to 6', async () => {
+		for (const limit of ['1', '50']) {
+			const response = await request(app.getHttpServer())
+				.get(`/api/v1/developer/featured?limit=${limit}`)
+				.expect(200);
+
+			expect(Array.isArray(response.body)).toBe(true);
+		}
+
+		const defaultResponse = await request(app.getHttpServer())
+			.get('/api/v1/developer/featured')
+			.expect(200);
+
+		expect(Array.isArray(defaultResponse.body)).toBe(true);
+	});
+
+	it('rejects invalid featured limits with 400', async () => {
+		for (const limit of ['0', '-1', '51', '1.5', 'abc']) {
+			const response = await request(app.getHttpServer())
+				.get(`/api/v1/developer/featured?limit=${limit}`)
+				.expect(400);
+			const body = response.body as ValidationErrorResponse;
+			const messages = Array.isArray(body.message) ? body.message : [];
+
+			expect(messages.some((message) => message.includes('limit'))).toBe(true);
+		}
+	});
+
 	it('does not expose email on the public developer profile', async () => {
 		const response = await request(app.getHttpServer())
 			.get('/api/v1/developer/seed-developer')
