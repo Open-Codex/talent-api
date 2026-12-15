@@ -9,7 +9,8 @@ import { ProjectModule } from './modules/project/project.module';
 import { CvModule } from './modules/cv/cv.module';
 import { ConfigModule } from '@nestjs/config';
 import { minutes, ThrottlerGuard, ThrottlerModule } from '@nestjs/throttler';
-import { APP_GUARD } from '@nestjs/core';
+import { APP_FILTER, APP_GUARD } from '@nestjs/core';
+import { HttpExceptionFilter } from './common/filters/http-exception.filter';
 
 @Module({
 	imports: [
@@ -37,6 +38,10 @@ import { APP_GUARD } from '@nestjs/core';
 		{
 			provide: APP_GUARD,
 			useClass: ThrottlerGuard,
+		},
+		{
+			provide: APP_FILTER,
+			useClass: HttpExceptionFilter,
 		},
 	],
 })
