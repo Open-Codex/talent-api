@@ -138,7 +138,7 @@ Global prefix: `/api/v1`. All routes below are relative to it.
 | POST | `/auth/register` | Public | Create developer, returns `{ access_token }` (201) |
 | POST | `/auth/login` | Public | Returns `{ access_token }` (201 today; 200 planned in B-API-09) |
 | GET | `/developer` | Public | Paginated directory (`page`, `limit` ≤ 50, `stack`, `location`, `seniority`, `status`, `role`) |
-| GET | `/developer/featured` | Public | Featured profiles (`limit` not validated yet) |
+| GET | `/developer/featured` | Public | Featured profiles (`limit` 1–50, default 6) |
 | GET | `/developer/:username` | Public | Profile with skills and projects |
 | GET | `/developer/me` | JWT | Own full profile with skills and projects |
 | PATCH | `/developer/me` | JWT | Update own profile |
@@ -176,8 +176,8 @@ Enums: `Seniority`, `SkillCategory`, `AvatarStyle`, `DeveloperStatus`, `UserRole
 
 ## Testing and CI
 
-- `pnpm test` runs 11 Jest suites: **45 passing tests and 2 `it.todo`** (verified 2026-12-14). Auth service, guards, JWT strategy, developer entities, the CORS origin resolver and the developer/project/skill domain services run with hand-rolled Prisma mocks; no database is needed. The two todos track mixed-case skill duplicates (#59) and the non-transactional skill replacement (B-API-08 / Step 28).
-- `pnpm test:e2e` boots the real `AppModule` through `configureApp` and covers register/login, `GET /developer`, the public profile omitting `email` while `/developer/me` returns the own email, the 401/200 on `GET /developer/me`, the 401 on `PATCH /developer/me`, the 200 that persists `avatarStyle` and `avatarSeed` (plus their 400 validation), the 403 on `POST /skill` as a normal user, the 400 for an unknown DTO field, CORS (`test/cors.e2e-spec.ts`: production origins stay allowed, localhost and `127.0.0.1` are allowed outside production, unknown origins get no CORS header, and `NODE_ENV=production` excludes localhost), and the rate limit (the first 20 requests per minute succeed and the 21st returns 429 on the global default; public developer reads allow 120 requests on `GET /developer` and `GET /developer/:username` and 60 on `GET /developer/featured` before returning 429; another client IP keeps its own budget). It applies migrations and seeds the disposable database before the suite.
+- `pnpm test` runs 11 Jest suites: **47 passing tests and 2 `it.todo`** (verified 2026-12-15). Auth service, guards, JWT strategy, developer entities, the CORS origin resolver and the developer/project/skill domain services run with hand-rolled Prisma mocks; no database is needed. The two todos track mixed-case skill duplicates (#59) and the non-transactional skill replacement (B-API-08 / Step 28).
+- `pnpm test:e2e` boots the real `AppModule` through `configureApp` and covers register/login, `GET /developer`, the featured `limit` validation (1 and 50 accepted, default 6, invalid values 400), the public profile omitting `email` while `/developer/me` returns the own email, the 401/200 on `GET /developer/me`, the 401 on `PATCH /developer/me`, the 200 that persists `avatarStyle` and `avatarSeed` (plus their 400 validation), the 403 on `POST /skill` as a normal user, the 400 for an unknown DTO field, CORS (`test/cors.e2e-spec.ts`: production origins stay allowed, localhost and `127.0.0.1` are allowed outside production, unknown origins get no CORS header, and `NODE_ENV=production` excludes localhost), and the rate limit (the first 20 requests per minute succeed and the 21st returns 429 on the global default; public developer reads allow 120 requests on `GET /developer` and `GET /developer/:username` and 60 on `GET /developer/featured` before returning 429; another client IP keeps its own budget). It applies migrations and seeds the disposable database before the suite.
 - The e2e harness refuses to run without `TEST_DATABASE_URL`, with `NODE_ENV=production`, when `TEST_DATABASE_URL` resolves to the same database as `DATABASE_URL`, or when a spec contains a focused test (`.only`/`fit`/`fdescribe`).
 - `pnpm openapi:export` writes `openapi.json` from the compiled build and fails if the document exposes `passwordHash`.
 - CI (`.github/workflows/ci.yml`) runs on every pull request and on pushes to `dev`/`main`: frozen install, Prisma generate, migrate deploy on a fresh database, lint, typecheck, build, unit tests, e2e against a PostgreSQL 18 service container, and the OpenAPI artifact. The required check is `Lint, build, unit tests and e2e`.
@@ -192,7 +192,6 @@ Tracked in the roadmap and detailed in [`ARCHITECTURE.md`](./ARCHITECTURE.md):
 
 | Area | Current behavior | Tracked as |
 |---|---|---|
-| Featured | `GET /developer/featured` does not validate `limit` | B-API-06 / Step 26 |
 | Projects | `PATCH`/`DELETE /project/:id` with a malformed UUID returns 500 | B-API-07 / Step 27 |
 | Skills | `POST /skill/me` replaces skills without a transaction | B-API-08 / Step 28 |
 | Validation | Bio, URLs and names lack `MaxLength`/`IsUrl`/`IsNotEmpty` | B-API-10 / Step 29 |

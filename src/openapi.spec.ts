@@ -294,6 +294,27 @@ describe('OpenAPI document', () => {
 		expect(ownProfile.properties).toHaveProperty('email');
 	});
 
+	it('documents the featured limit bounds and 400 response', () => {
+		const operation = collectOperations(document).find(
+			({ key }) => key === `GET ${API_PREFIX}/developer/featured`,
+		)?.operation;
+		const parameter = operation?.parameters?.find(
+			(candidate) => 'name' in candidate && candidate.name === 'limit',
+		);
+
+		expect(operation?.responses).toHaveProperty('400');
+		expect(parameter).toMatchObject({
+			name: 'limit',
+			in: 'query',
+			schema: {
+				minimum: 1,
+				maximum: 50,
+				default: 6,
+				example: 6,
+			},
+		});
+	});
+
 	it('marks exactly the operations that require bearer authentication', () => {
 		const secured = collectOperations(document)
 			.filter(

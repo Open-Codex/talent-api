@@ -136,6 +136,25 @@ describe('DeveloperService', () => {
 		});
 	});
 
+	describe('findFeatured', () => {
+		it('defaults to 6 featured developers and applies the requested limit', async () => {
+			prismaMock.developer.findMany.mockResolvedValue([]);
+
+			await service.findFeatured();
+			await service.findFeatured(50);
+
+			const defaultArgs = prismaMock.developer.findMany.mock.calls[0][0];
+			const limitedArgs = prismaMock.developer.findMany.mock.calls[1][0];
+
+			expect(defaultArgs.where).toEqual({ featured: true });
+			expect(defaultArgs.take).toBe(6);
+			expect(defaultArgs.orderBy).toEqual({ createdAt: 'desc' });
+			expect(defaultArgs.select).not.toHaveProperty('email');
+			expect(defaultArgs.select).not.toHaveProperty('passwordHash');
+			expect(limitedArgs.take).toBe(50);
+		});
+	});
+
 	describe('findByUsername', () => {
 		it('returns the developer with skills and projects', async () => {
 			const developer: DeveloperProfileRecord = {

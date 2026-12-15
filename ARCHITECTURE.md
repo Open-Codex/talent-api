@@ -98,7 +98,7 @@ All routes are relative to `/api/v1`.
 | POST | `/auth/register` | Public | 201, returns `{ access_token }` |
 | POST | `/auth/login` | Public | 201 today; 200 planned (B-API-09) |
 | GET | `/developer` | Public | `page`, `limit` 1–50, `stack` CSV, `location`, `seniority`, `status`, `role` |
-| GET | `/developer/featured` | Public | `limit` not validated yet |
+| GET | `/developer/featured` | Public | `limit` 1–50 (default 6); 400 on invalid values |
 | GET | `/developer/:username` | Public | Skills and projects included; serialized with `DeveloperPublicEntity` (no `email`) |
 | GET | `/developer/me` | JWT | Own full profile with skills, projects and own `email`; 401 without or with an invalid token |
 | PATCH | `/developer/me` | JWT | Updates own profile; accepts `avatarStyle` and `avatarSeed` (≤ 64 chars) |
@@ -165,7 +165,7 @@ and runs the seed against the disposable test database.
 
 ## 9. Testing and CI
 
-- **Unit tests (`pnpm test`):** 11 suites, 45 passing tests and 2 `it.todo`, database-free.
+- **Unit tests (`pnpm test`):** 11 suites, 47 passing tests and 2 `it.todo`, database-free.
   `auth.service.spec.ts` covers register/login with hand-rolled Prisma and JWT mocks and
   real bcrypt; `roles.guard.spec.ts` and `jwt.strategy.spec.ts` cover the auth building
   blocks; `developer.entity.spec.ts` covers the public/own serializer split;
@@ -177,8 +177,9 @@ and runs the seed against the disposable test database.
   non-empty schemas, bearer metadata, public profile without `email`).
 - **The two todos are debt:** mixed-case skill duplicates (issue #59) and the
   non-transactional skill replacement (B-API-08 / Step 28).
-- **E2E (`pnpm test:e2e`):** 3 suites / 28 tests; boots the real `AppModule` through
-  `configureApp` and covers register/login, `GET /developer`, the public profile omitting
+- **E2E (`pnpm test:e2e`):** 3 suites / 30 tests; boots the real `AppModule` through
+  `configureApp` and covers register/login, `GET /developer`, the featured `limit` validation
+  (1 and 50 accepted, default 6, invalid values 400), the public profile omitting
   `email` while `/developer/me` returns the own email, the 401/200 on `GET /developer/me`,
   the 401 on `PATCH /developer/me`, the 200 that persists `avatarStyle` and `avatarSeed`
   (plus their 400 validation), the 403 on `POST /skill` as a normal user, the 400 for an
