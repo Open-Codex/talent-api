@@ -19,7 +19,7 @@ interface CreateArgs {
 }
 
 interface FindManyArgs {
-	where: { name: { in: string[] } };
+	where: { name: { in: string[]; mode: 'insensitive' } };
 }
 
 interface DeleteManyArgs {
@@ -30,8 +30,24 @@ interface CreateManyArgs {
 	data: Array<{ developerId: string; skillId: string }>;
 }
 
+interface DeveloperSkillTransaction {
+	developerSkill: {
+		deleteMany: (args: DeleteManyArgs) => Promise<{ count: number }>;
+		createMany: (args: CreateManyArgs) => Promise<{ count: number }>;
+	};
+}
+
+type TransactionCallback = (tx: DeveloperSkillTransaction) => Promise<unknown>;
+
 describe('SkillService', () => {
 	let service: SkillService;
+
+	const transactionMock = {
+		developerSkill: {
+			deleteMany: jest.fn<Promise<{ count: number }>, [DeleteManyArgs]>(),
+			createMany: jest.fn<Promise<{ count: number }>, [CreateManyArgs]>(),
+		},
+	};
 
 	const prismaMock = {
 		skill: {
@@ -39,14 +55,14 @@ describe('SkillService', () => {
 			create: jest.fn<Promise<SkillRecord>, [CreateArgs]>(),
 			findMany: jest.fn<Promise<SkillRecord[]>, [FindManyArgs]>(),
 		},
-		developerSkill: {
-			deleteMany: jest.fn<Promise<{ count: number }>, [DeleteManyArgs]>(),
-			createMany: jest.fn<Promise<{ count: number }>, [CreateManyArgs]>(),
-		},
+		$transaction: jest.fn<Promise<unknown>, [TransactionCallback]>(),
 	};
 
 	beforeEach(async () => {
 		jest.resetAllMocks();
+		prismaMock.$transaction.mockImplementation((callback) =>
+			callback(transactionMock),
+		);
 
 		const module: TestingModule = await Test.createTestingModule({
 			providers: [
@@ -99,13 +115,17 @@ describe('SkillService', () => {
 	});
 
 	describe('assignSkillsToDeveloper', () => {
-		it('replaces the developer skills with the resolved catalogue entries', async () => {
+		it('replaces the developer skills with the resolved catalogue entries in one transaction', async () => {
 			prismaMock.skill.findMany.mockResolvedValue([
-				{ id: 'skill-1', name: 'typescript', category: 'LANGUAGE' },
-				{ id: 'skill-2', name: 'react', category: 'FRAMEWORK' },
+				{ id: 'skill-1', name: 'TypeScript', category: 'LANGUAGE' },
+				{ id: 'skill-2', name: 'React', category: 'FRAMEWORK' },
 			]);
-			prismaMock.developerSkill.deleteMany.mockResolvedValue({ count: 1 });
-			prismaMock.developerSkill.createMany.mockResolvedValue({ count: 2 });
+			transactionMock.developerSkill.deleteMany.mockResolvedValue({
+				count: 1,
+			});
+			transactionMock.developerSkill.createMany.mockResolvedValue({
+				count: 2,
+			});
 
 			const result = await service.assignSkillsToDeveloper('user-1', [
 				'TypeScript',
@@ -113,12 +133,54 @@ describe('SkillService', () => {
 			]);
 
 			expect(prismaMock.skill.findMany).toHaveBeenCalledWith({
-				where: { name: { in: ['typescript', 'react'] } },
+				where: {
+					name: {
+						in: ['typescript', 'react'],
+						mode: 'insensitive',
+					},
+				},
 			});
-			expect(prismaMock.developerSkill.deleteMany).toHaveBeenCalledWith({
+			expect(prismaMock.$transaction).toHaveBeenCalledTimes(1);
+			expect(transactionMock.developerSkill.deleteMany).toHaveBeenCalledWith({
 				where: { developerId: 'user-1' },
 			});
-			expect(prismaMock.developerSkill.createMany).toHaveBeenCalledWith({
+			expect(transactionMock.developerSkill.createMany).toHaveBeenCalledWith({
+				data: [
+					{ developerId: 'user-1', skillId: 'skill-1' },
+					{ developerId: 'user-1', skillId: 'skill-2' },
+				],
+			});
+			expect(result).toEqual({ message: 'Skills updated successfully' });
+		});
+
+		it('deduplicates repeated skill names, including casing variants', async () => {
+			prismaMock.skill.findMany.mockResolvedValue([
+				{ id: 'skill-1', name: 'TypeScript', category: 'LANGUAGE' },
+				{ id: 'skill-2', name: 'React', category: 'FRAMEWORK' },
+			]);
+			transactionMock.developerSkill.deleteMany.mockResolvedValue({
+				count: 0,
+			});
+			transactionMock.developerSkill.createMany.mockResolvedValue({
+				count: 2,
+			});
+
+			const result = await service.assignSkillsToDeveloper('user-1', [
+				'TypeScript',
+				'typescript',
+				'React',
+				'REACT',
+			]);
+
+			expect(prismaMock.skill.findMany).toHaveBeenCalledWith({
+				where: {
+					name: {
+						in: ['typescript', 'react'],
+						mode: 'insensitive',
+					},
+				},
+			});
+			expect(transactionMock.developerSkill.createMany).toHaveBeenCalledWith({
 				data: [
 					{ developerId: 'user-1', skillId: 'skill-1' },
 					{ developerId: 'user-1', skillId: 'skill-2' },
@@ -129,18 +191,52 @@ describe('SkillService', () => {
 
 		it('throws NotFoundException when any skill is missing', async () => {
 			prismaMock.skill.findMany.mockResolvedValue([
-				{ id: 'skill-1', name: 'typescript', category: 'LANGUAGE' },
+				{ id: 'skill-1', name: 'TypeScript', category: 'LANGUAGE' },
 			]);
 
 			await expect(
 				service.assignSkillsToDeveloper('user-1', ['TypeScript', 'React']),
 			).rejects.toBeInstanceOf(NotFoundException);
-			expect(prismaMock.developerSkill.deleteMany).not.toHaveBeenCalled();
-			expect(prismaMock.developerSkill.createMany).not.toHaveBeenCalled();
+			expect(prismaMock.$transaction).not.toHaveBeenCalled();
+			expect(transactionMock.developerSkill.deleteMany).not.toHaveBeenCalled();
+			expect(transactionMock.developerSkill.createMany).not.toHaveBeenCalled();
 		});
 
-		it.todo(
-			'keeps the existing skills when the replacement fails midway (B-API-08)',
-		);
+		it('keeps the existing skills when the replacement fails midway', async () => {
+			prismaMock.skill.findMany.mockResolvedValue([
+				{ id: 'skill-2', name: 'React', category: 'FRAMEWORK' },
+			]);
+			const storedSkillIds = new Set(['skill-1']);
+			const deleteMany = jest.fn(() => {
+				storedSkillIds.clear();
+				return Promise.resolve({ count: 1 });
+			});
+			const createMany = jest.fn(() =>
+				Promise.reject(new Error('write failed')),
+			);
+			const failingTransaction: DeveloperSkillTransaction = {
+				developerSkill: { deleteMany, createMany },
+			};
+			prismaMock.$transaction.mockImplementationOnce(async (callback) => {
+				const snapshot = new Set(storedSkillIds);
+				try {
+					return await callback(failingTransaction);
+				} catch (error) {
+					storedSkillIds.clear();
+					for (const skillId of snapshot) {
+						storedSkillIds.add(skillId);
+					}
+					throw error;
+				}
+			});
+
+			await expect(
+				service.assignSkillsToDeveloper('user-1', ['React']),
+			).rejects.toThrow('write failed');
+
+			expect(storedSkillIds).toEqual(new Set(['skill-1']));
+			expect(deleteMany).toHaveBeenCalled();
+			expect(createMany).toHaveBeenCalled();
+		});
 	});
 });
