@@ -9,6 +9,7 @@ const PRODUCTION_ORIGINS = [
 	'https://cv.opencodex.app',
 ];
 const LOCAL_ORIGINS = ['http://localhost:3000', 'http://127.0.0.1:3000'];
+const ALLOWED_METHODS = 'GET,HEAD,PUT,PATCH,POST,DELETE,OPTIONS';
 
 describe('CORS (e2e)', () => {
 	let app: NestExpressApplication;
@@ -23,17 +24,17 @@ describe('CORS (e2e)', () => {
 	beforeAll(async () => {
 		const originalNodeEnv = process.env.NODE_ENV;
 
-		process.env.NODE_ENV = 'test';
-		const moduleFixture: TestingModule = await Test.createTestingModule({
-			imports: [AppModule],
-		}).compile();
-
-		app = moduleFixture.createNestApplication<NestExpressApplication>();
-		configureApp(app);
-		await app.init();
-
-		process.env.NODE_ENV = 'production';
 		try {
+			process.env.NODE_ENV = 'test';
+			const moduleFixture: TestingModule = await Test.createTestingModule({
+				imports: [AppModule],
+			}).compile();
+
+			app = moduleFixture.createNestApplication<NestExpressApplication>();
+			configureApp(app);
+			await app.init();
+
+			process.env.NODE_ENV = 'production';
 			const productionModule: TestingModule = await Test.createTestingModule({
 				imports: [AppModule],
 			}).compile();
@@ -43,13 +44,21 @@ describe('CORS (e2e)', () => {
 			configureApp(productionApp);
 			await productionApp.init();
 		} finally {
-			process.env.NODE_ENV = originalNodeEnv;
+			if (originalNodeEnv === undefined) {
+				delete process.env.NODE_ENV;
+			} else {
+				process.env.NODE_ENV = originalNodeEnv;
+			}
 		}
 	});
 
 	afterAll(async () => {
-		await productionApp.close();
-		await app.close();
+		if (productionApp) {
+			await productionApp.close();
+		}
+		if (app) {
+			await app.close();
+		}
 	});
 
 	it.each([...LOCAL_ORIGINS, ...PRODUCTION_ORIGINS])(
@@ -59,6 +68,9 @@ describe('CORS (e2e)', () => {
 
 			expect(response.headers['access-control-allow-origin']).toBe(origin);
 			expect(response.headers['access-control-allow-credentials']).toBe('true');
+			expect(response.headers['access-control-allow-methods']).toBe(
+				ALLOWED_METHODS,
+			);
 		},
 	);
 
@@ -84,6 +96,9 @@ describe('CORS (e2e)', () => {
 
 			expect(response.headers['access-control-allow-origin']).toBe(origin);
 			expect(response.headers['access-control-allow-credentials']).toBe('true');
+			expect(response.headers['access-control-allow-methods']).toBe(
+				ALLOWED_METHODS,
+			);
 		},
 	);
 });

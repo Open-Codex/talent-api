@@ -20,7 +20,7 @@ Tests: `pnpm lint`, `pnpm typecheck`, `pnpm build`, `pnpm test`, `pnpm test:e2e`
 - T2 — RED: unit test for `resolveCorsOrigins` and e2e CORS spec. Status: done (unit 4 failed; e2e 2 failed / 7 passed).
 - T3 — Implement `resolveCorsOrigins` in `src/app.setup.ts` and wire it in `configureApp`. Status: done (unit 4/4; e2e 9/9).
 - T4 — Update API and workspace docs plus deploy prerequisites. Status: done.
-- T5 — Verification: lint, typecheck, build, unit, e2e, risk assessment, independent verifier. Status: in progress (lint/typecheck/build/unit/e2e green; verifier and native assessment pending).
+- T5 — Verification: lint, typecheck, build, unit, e2e, risk assessment, independent verifier. Status: done (local checks green; native review approved and authority burned on lineage `review-b4039c12ef7e2c93`; two non-blocking test advisories fixed in follow-up commit; independent verifier S1–S6 met).
 
 ## Log
 
@@ -56,3 +56,16 @@ Recommended environment gate on `NODE_ENV`: production keeps only the two produc
 - GREEN: focused unit 4/4; focused e2e 9/9.
 - Full suite: `pnpm lint` 0 errors / 0 warnings; `pnpm typecheck` clean; `pnpm build` emitted `dist/main.js`; `pnpm test` 11 suites / 45 passed + 2 todo; `pnpm test:e2e` 3 suites / 28 passed.
 - No VPS change was executed: `NODE_ENV=production` on the VPS `.env` is documented as a deploy prerequisite in `RUNBOOK.md`.
+
+### L6 — 2026-12-14 — Native review and follow-up
+
+- Assess over `db1cfd0..c96f64f` escalated to high by item 2 (security) and entered native review with lenses `review-risk` + `review-reliability`, lineage `review-b4039c12ef7e2c93`; medium tier, approved and authority burned via exact acknowledgement.
+- Non-blocking advisories applied in a follow-up commit: the unit test now truly exercises unset `NODE_ENV` (stubbing `process.env.NODE_ENV` instead of hitting the default-parameter path), the e2e spec restores `NODE_ENV` around both app boots and guards `afterAll` against a partial `beforeAll`, and preflight assertions now pin `Access-Control-Allow-Methods`.
+- Residual WARNING R1-CORS-ENV-FAILOPEN is the documented deploy prerequisite: `NODE_ENV=production` must exist in the VPS `.env` before deploying this change.
+- Re-ran full checks after the advisory fixes: lint 0/0, typecheck, build, unit 11 suites / 45 passed + 2 todo, e2e 3 suites / 28 passed.
+
+### L7 — 2026-12-14 — Independent verification
+
+- Independent verifier returned **S1–S6 met** with its own probes on compiled `dist/app.setup.js` and a real server (production rejects localhost/127 without `Access-Control-Allow-Origin`; development/test/unset echo local origins with credentials; unknown origins rejected; baseline header parity for production origin and unknown origin). It reproduced RED on the baseline copy and observed GREEN on the change copy, and confirmed `pnpm lint`, `typecheck`, `build`, unit 11/45+2 and e2e 3/28 in a scratch copy.
+- Residual WARNING confirmed: `NODE_ENV=production` on the VPS `.env` is a deploy prerequisite (documented in `RUNBOOK.md` and `.env.example`); the env-file probe confirmed `ConfigModule` loads `NODE_ENV=production` from `.env` before `configureApp` and explicit process env overrides it.
+- Follow-up commit (test and doc fixes) assessed against `c96f64f`: risk `medium`, `under_budget` (no review due).
