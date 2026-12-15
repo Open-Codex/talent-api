@@ -21,12 +21,29 @@ describe('RegisterDto', () => {
 		expect(await validationErrors(validPayload)).toHaveLength(0);
 	});
 
-	it('rejects an empty name or username', async () => {
+	it('rejects empty and whitespace-only names or usernames', async () => {
 		for (const field of ['name', 'username'] as const) {
-			const errors = await validationErrors({ ...validPayload, [field]: '' });
-			const error = errors.find((candidate) => candidate.property === field);
+			const emptyErrors = await validationErrors({
+				...validPayload,
+				[field]: '',
+			});
+			const emptyError = emptyErrors.find(
+				(candidate) => candidate.property === field,
+			);
 
-			expect(error?.constraints?.isNotEmpty).toContain('should not be empty');
+			expect(emptyError?.constraints?.isNotEmpty).toContain(
+				'should not be empty',
+			);
+
+			const blankErrors = await validationErrors({
+				...validPayload,
+				[field]: '   ',
+			});
+			const blankError = blankErrors.find(
+				(candidate) => candidate.property === field,
+			);
+
+			expect(blankError?.constraints?.matches).toContain('blank');
 		}
 	});
 });

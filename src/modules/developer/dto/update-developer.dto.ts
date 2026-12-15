@@ -5,9 +5,11 @@ import {
 	IsInt,
 	IsNotEmpty,
 	IsUrl,
+	Matches,
 	Min,
 	MaxLength,
 	IsEnum,
+	ValidateIf,
 } from 'class-validator';
 import { Seniority, AvatarStyle } from '@prisma/client';
 import { ApiPropertyOptional } from '@nestjs/swagger';
@@ -17,9 +19,10 @@ export class UpdateDeveloperDto {
 		description: 'Display name',
 		example: 'Jane Doe',
 	})
-	@IsOptional()
+	@ValidateIf((dto: UpdateDeveloperDto) => dto.name !== undefined)
 	@IsString()
 	@IsNotEmpty()
+	@Matches(/\S/, { message: '$property must not be blank' })
 	name?: string;
 
 	@ApiPropertyOptional({

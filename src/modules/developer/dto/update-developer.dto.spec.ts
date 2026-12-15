@@ -57,11 +57,22 @@ describe('UpdateDeveloperDto', () => {
 		expect(cleared).toHaveLength(0);
 	});
 
-	it('rejects an empty name while allowing partial updates without it', async () => {
-		const errors = await validationErrors({ name: '' });
-		const nameError = errorFor(errors, 'name');
+	it('rejects empty, null and whitespace-only names while allowing partial updates without it', async () => {
+		const emptyErrors = await validationErrors({ name: '' });
+		expect(errorFor(emptyErrors, 'name')?.constraints?.isNotEmpty).toContain(
+			'name',
+		);
 
-		expect(nameError?.constraints?.isNotEmpty).toContain('name');
+		const nullErrors = await validationErrors({ name: null });
+		expect(errorFor(nullErrors, 'name')?.constraints?.isString).toContain(
+			'string',
+		);
+
+		const blankErrors = await validationErrors({ name: '   ' });
+		expect(errorFor(blankErrors, 'name')?.constraints?.matches).toContain(
+			'blank',
+		);
+
 		expect(await validationErrors({ name: 'Ada Lovelace' })).toHaveLength(0);
 		expect(await validationErrors({})).toHaveLength(0);
 	});

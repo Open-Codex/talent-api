@@ -336,36 +336,38 @@ describe('API e2e (real database)', () => {
 		}
 	});
 
-	it('rejects empty name and username', async () => {
+	it('rejects empty, null and whitespace-only names and usernames', async () => {
 		const token = await loginSeedDeveloper();
-		const patchResponse = await request(app.getHttpServer())
-			.patch('/api/v1/developer/me')
-			.set('Authorization', `Bearer ${token}`)
-			.send({ name: '' })
-			.expect(400);
-		const patchBody = patchResponse.body as ValidationErrorResponse;
-		const patchMessages = Array.isArray(patchBody.message)
-			? patchBody.message
-			: [];
+		const invalidNames: Array<string | null> = ['', null, '   '];
 
-		expect(patchMessages.some((message) => message.includes('name'))).toBe(
-			true,
-		);
-
-		for (const field of ['name', 'username'] as const) {
+		for (const value of invalidNames) {
 			const response = await request(app.getHttpServer())
-				.post('/api/v1/auth/register')
-				.send({
-					...registration,
-					email: `e2e-empty-${field}-${suffix}@opencodex.test`,
-					username: `e2e-empty-${field}-${suffix}`,
-					[field]: '',
-				})
+				.patch('/api/v1/developer/me')
+				.set('Authorization', `Bearer ${token}`)
+				.send({ name: value })
 				.expect(400);
 			const body = response.body as ValidationErrorResponse;
 			const messages = Array.isArray(body.message) ? body.message : [];
 
-			expect(messages.some((message) => message.includes(field))).toBe(true);
+			expect(messages.some((message) => message.includes('name'))).toBe(true);
+		}
+
+		for (const field of ['name', 'username'] as const) {
+			for (const [index, value] of ['', '   '].entries()) {
+				const response = await request(app.getHttpServer())
+					.post('/api/v1/auth/register')
+					.send({
+						...registration,
+						email: `e2e-invalid-${field}-${index}-${suffix}@opencodex.test`,
+						username: `e2e-invalid-${field}-${index}-${suffix}`,
+						[field]: value,
+					})
+					.expect(400);
+				const body = response.body as ValidationErrorResponse;
+				const messages = Array.isArray(body.message) ? body.message : [];
+
+				expect(messages.some((message) => message.includes(field))).toBe(true);
+			}
 		}
 	});
 
