@@ -16,6 +16,40 @@ describe('Rate limiting (e2e)', () => {
 	const firstClient = '203.0.113.10';
 	const secondClient = '203.0.113.11';
 	const thirdClient = '203.0.113.12';
+	const publicProfileClient = '203.0.113.20';
+	const featuredClient = '203.0.113.21';
+	const publicListClient = '203.0.113.22';
+	const limitedRoutesClient = '203.0.113.23';
+
+	async function expectBurstAndBlock(
+		path: string,
+		clientIp: string,
+		limit: number,
+	): Promise<void> {
+		for (let attempt = 1; attempt <= limit; attempt += 1) {
+			const response = await request(app.getHttpServer())
+				.get(path)
+				.set('X-Forwarded-For', clientIp)
+				.expect(200);
+
+			expect(response.headers['x-ratelimit-limit']).toBe(String(limit));
+			expect(response.headers['x-ratelimit-remaining']).toBe(
+				String(limit - attempt),
+			);
+		}
+
+		const blocked = await request(app.getHttpServer())
+			.get(path)
+			.set('X-Forwarded-For', clientIp)
+			.expect(429);
+
+		expect(blocked.body).toMatchObject({ statusCode: 429 });
+
+		const retryAfter = Number(blocked.headers['retry-after']);
+		expect(Number.isInteger(retryAfter)).toBe(true);
+		expect(retryAfter).toBeGreaterThan(0);
+		expect(retryAfter).toBeLessThanOrEqual(60);
+	}
 
 	beforeAll(async () => {
 		const moduleFixture: TestingModule = await Test.createTestingModule({
@@ -112,5 +146,49 @@ describe('Rate limiting (e2e)', () => {
 			.expect(401);
 
 		expect(otherHandler.headers['x-ratelimit-remaining']).toBe('19');
+	});
+
+	it('allows 120 profile requests per minute and rejects the 121st with 429', async () => {
+		await expectBurstAndBlock(
+			'/api/v1/developer/seed-developer',
+			publicProfileClient,
+			120,
+		);
+	});
+
+	it('allows 60 featured requests per minute and rejects the 61st with 429', async () => {
+		await expectBurstAndBlock('/api/v1/developer/featured', featuredClient, 60);
+	});
+
+	it('allows 120 list requests per minute and rejects the 121st with 429', async () => {
+		await expectBurstAndBlock('/api/v1/developer', publicListClient, 120);
+	});
+
+	it('keeps the 20 requests per minute limit on auth, own-profile and mutation routes', async () => {
+		const ownProfile = await request(app.getHttpServer())
+			.get('/api/v1/developer/me')
+			.set('X-Forwarded-For', limitedRoutesClient)
+			.expect(401);
+
+		expect(ownProfile.headers['x-ratelimit-limit']).toBe('20');
+		expect(ownProfile.headers['x-ratelimit-remaining']).toBe('19');
+
+		const mutation = await request(app.getHttpServer())
+			.patch('/api/v1/developer/me')
+			.set('X-Forwarded-For', limitedRoutesClient)
+			.send({})
+			.expect(401);
+
+		expect(mutation.headers['x-ratelimit-limit']).toBe('20');
+		expect(mutation.headers['x-ratelimit-remaining']).toBe('19');
+
+		const login = await request(app.getHttpServer())
+			.post('/api/v1/auth/login')
+			.set('X-Forwarded-For', limitedRoutesClient)
+			.send({ email: 'nobody@opencodex.test', password: 'wrong-password' })
+			.expect(401);
+
+		expect(login.headers['x-ratelimit-limit']).toBe('20');
+		expect(login.headers['x-ratelimit-remaining']).toBe('19');
 	});
 });

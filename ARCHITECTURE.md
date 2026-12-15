@@ -120,11 +120,15 @@ shape; there is no global exception filter yet (B-API-11).
 - JWT payload: `{ sub, email, systemRole }`, signed with `JWT_SECRET_KEY`, valid 7 days.
 - There is no global auth guard: an endpoint is public unless it declares
   `@UseGuards(JwtAuthGuard)`. Admin routes add `@Roles('ADMIN')` and `RolesGuard`.
-- Rate limiting (B-API-04) is a global guard: 20 requests per minute per client IP and
-  route handler. The 21st request returns 429 with `Retry-After`; allowed responses carry
-  `X-RateLimit-Limit`, `X-RateLimit-Remaining` and `X-RateLimit-Reset`. Storage is in
-  memory (single PM2 process, resets on restart). Per-IP buckets rely on the `loopback`
-  trust proxy and on nginx overwriting `X-Forwarded-For` with the verified client IP.
+- Rate limiting (B-API-04, B-API-12) is a global guard: 20 requests per minute per client
+  IP and route handler for auth, dashboard, mutations and private routes. Public developer
+  reads override it with `@Throttle`: `GET /developer/:username` and `GET /developer`
+  allow 120 requests per minute, and `GET /developer/featured` allows 60, giving Vercel's
+  shared SSR egress IPs more headroom until Step 33 adds caching. Exceeding a bucket
+  returns 429 with `Retry-After`; allowed responses carry `X-RateLimit-Limit`,
+  `X-RateLimit-Remaining` and `X-RateLimit-Reset`. Storage is in memory (single PM2
+  process, resets on restart). Per-IP buckets rely on the `loopback` trust proxy and on
+  nginx overwriting `X-Forwarded-For` with the verified client IP.
 - The frontend stores the token in `localStorage`; the API has no refresh, revocation or
   logout endpoint.
 
@@ -175,8 +179,11 @@ and runs the seed against the disposable test database.
   `/developer/me` returns the own email, the 401/200 on `GET /developer/me`, the 401 on
   `PATCH /developer/me`, the 200 that persists `avatarStyle` and `avatarSeed` (plus their
   400 validation), the 403 on `POST /skill` as a normal user, the 400 for an unknown DTO
-  field and the rate limit (20 allowed requests, 21st 429, independent client IPs via
-  `X-Forwarded-For` through the trusted loopback proxy). `test/global-setup.ts`
+  field and the rate limits (20 allowed requests on the global default, 21st 429;
+  public developer reads allow 120 on `GET /developer/:username` and `GET /developer` and
+  60 on `GET /developer/featured` before 429; auth, own-profile and mutation routes stay at
+  20; independent client IPs via `X-Forwarded-For` through the trusted loopback proxy).
+  `test/global-setup.ts`
   applies migrations and seeds the database; the harness fails closed without
   `TEST_DATABASE_URL`, with `NODE_ENV=production`, when it resolves to the same database as
   `DATABASE_URL`, or when a spec contains a focused test.
