@@ -432,4 +432,46 @@ describe('API e2e (real database)', () => {
 			);
 		}
 	});
+
+	it('resolves lowercase input against the mixed-case catalogue and preserves skills when a skill is missing', async () => {
+		const { token } = await registerUser('lookup-missing');
+		const auth = `Bearer ${token}`;
+
+		await request(app.getHttpServer())
+			.post('/api/v1/skill/me')
+			.set('Authorization', auth)
+			.send({ skills: ['typescript'] })
+			.expect(201);
+
+		const initial = await request(app.getHttpServer())
+			.get('/api/v1/developer/me')
+			.set('Authorization', auth)
+			.expect(200);
+		expect(
+			(initial.body as DeveloperOwnProfileResponse).skills
+				.map(({ skill }) => skill.name)
+				.sort(),
+		).toEqual(['TypeScript']);
+
+		const missing = await request(app.getHttpServer())
+			.post('/api/v1/skill/me')
+			.set('Authorization', auth)
+			.send({
+				skills: ['TypeScript', 'typescript', 'NEXT.JS', 'missing-skill'],
+			})
+			.expect(404);
+		expect((missing.body as { message: string }).message).toBe(
+			'One or more skills not found',
+		);
+
+		const after = await request(app.getHttpServer())
+			.get('/api/v1/developer/me')
+			.set('Authorization', auth)
+			.expect(200);
+		expect(
+			(after.body as DeveloperOwnProfileResponse).skills
+				.map(({ skill }) => skill.name)
+				.sort(),
+		).toEqual(['TypeScript']);
+	});
 });

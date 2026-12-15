@@ -180,7 +180,7 @@ and runs the seed against the disposable test database.
   non-empty schemas, bearer metadata, public profile without `email`, featured `limit`
   bounds and project `:id` 400 responses).
 - **The remaining todo is debt:** mixed-case skill duplicates (issue #59).
-- **E2E (`pnpm test:e2e`):** 3 suites / 34 tests; boots the real `AppModule` through
+- **E2E (`pnpm test:e2e`):** 3 suites / 35 tests; boots the real `AppModule` through
   `configureApp` and covers register/login, `GET /developer`, the featured `limit` validation
   (1 and 50 accepted, default 6, invalid values 400), the public profile omitting
   `email` while `/developer/me` returns the own email, the 401/200 on `GET /developer/me`,
