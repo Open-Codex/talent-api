@@ -58,7 +58,7 @@ describe('API e2e (real database)', () => {
 				email: E2E_SEED_DEVELOPER_EMAIL,
 				password: E2E_SEED_PASSWORD,
 			})
-			.expect(201);
+			.expect(200);
 		return (response.body as TokenResponse).access_token;
 	};
 
@@ -114,12 +114,10 @@ describe('API e2e (real database)', () => {
 		expect(typeof registerBody.access_token).toBe('string');
 		expect(registerBody.access_token.length).toBeGreaterThan(0);
 
-		// Login still returns 201 (Nest's default for POST); B-API-09 / Step 31
-		// changes it to 200 and updates this assertion.
 		const loginResponse = await request(app.getHttpServer())
 			.post('/api/v1/auth/login')
 			.send({ email: registration.email, password: registration.password })
-			.expect(201);
+			.expect(200);
 		const loginBody = loginResponse.body as TokenResponse;
 
 		expect(Object.keys(loginBody)).toEqual(['access_token']);
@@ -426,7 +424,7 @@ describe('API e2e (real database)', () => {
 				email: E2E_SEED_DEVELOPER_EMAIL,
 				password: E2E_SEED_PASSWORD,
 			})
-			.expect(201);
+			.expect(200);
 		const loginBody = loginResponse.body as TokenResponse;
 
 		await request(app.getHttpServer())
