@@ -96,7 +96,7 @@ All routes are relative to `/api/v1`.
 |---|---|---|---|
 | GET | `/` | Public | Hello World; used as a liveness probe |
 | POST | `/auth/register` | Public | 201, returns `{ access_token }` |
-| POST | `/auth/login` | Public | 201 today; 200 planned (B-API-09) |
+| POST | `/auth/login` | Public | 200, returns `{ access_token }` |
 | GET | `/developer` | Public | `page`, `limit` 1–50, `stack` CSV, `location`, `seniority`, `status`, `role` |
 | GET | `/developer/featured` | Public | `limit` 1–50 (default 6); 400 on invalid values |
 | GET | `/developer/:username` | Public | Skills and projects included; serialized with `DeveloperPublicEntity` (no `email`) |
@@ -194,12 +194,12 @@ and runs the seed against the disposable test database.
   cover filters, pagination, ownership, duplicates and missing records.
   `app.controller.spec.ts` covers the hello response; `prisma.service.spec.ts` is a
   smoke test; `openapi.spec.ts` validates the contract (paths, unique `operationId`s,
-  non-empty schemas, bearer metadata, public profile without `email`, featured `limit`
+  non-empty schemas, login success status 200, bearer metadata, public profile without `email`, featured `limit`
   bounds and project `:id` 400 responses, and the stable error shape with its `code`
   enum on every documented error response).
 - **The remaining todo is debt:** mixed-case skill duplicates (issue #59).
 - **E2E (`pnpm test:e2e`):** 4 suites / 46 tests; boots the real `AppModule` through
-  `configureApp` and covers register/login, `GET /developer`, the featured `limit` validation
+  `configureApp` and covers register (201) and login (200), `GET /developer`, the featured `limit` validation
   (1 and 50 accepted, default 6, invalid values 400), the profile DTO validation (`bio`
   ≤ 500 with the 500 boundary accepted, social URLs with invalid values returning 400 and
   cleared with `null` persisted), empty/null/whitespace-only profile names and empty or

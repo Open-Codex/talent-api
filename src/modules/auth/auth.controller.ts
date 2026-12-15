@@ -1,4 +1,4 @@
-import { Controller, Body, Post } from '@nestjs/common';
+import { Controller, Body, Post, HttpCode, HttpStatus } from '@nestjs/common';
 import { AuthService } from './auth.service';
 import { RegisterDto } from './dto/register.dto';
 import { LoginDto } from './dto/login.dto';
@@ -6,6 +6,7 @@ import {
 	ApiTags,
 	ApiOperation,
 	ApiCreatedResponse,
+	ApiOkResponse,
 	ApiBadRequestResponse,
 	ApiConflictResponse,
 	ApiUnauthorizedResponse,
@@ -40,11 +41,12 @@ export class AuthController {
 	}
 
 	@Post('login')
+	@HttpCode(HttpStatus.OK)
 	@ApiOperation({
 		summary: 'Log in a developer',
 		operationId: 'loginDeveloper',
 	})
-	@ApiCreatedResponse({
+	@ApiOkResponse({
 		description: 'Developer logged in successfully',
 		type: TokenResponseDto,
 	})
