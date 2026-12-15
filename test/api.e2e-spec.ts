@@ -336,7 +336,55 @@ describe('API e2e (real database)', () => {
 		}
 	});
 
-	it('rejects empty, null and whitespace-only names and usernames', async () => {
+	it('clears optional social URLs with null and persists the change', async () => {
+		const token = await loginSeedDeveloper();
+		const auth = `Bearer ${token}`;
+		const socialUrls = {
+			githubUrl: 'https://github.com/seed-developer',
+			linkedinUrl: 'https://www.linkedin.com/in/seed-developer',
+			twitterUrl: 'https://x.com/seed_developer',
+			portfolioUrl: 'https://seed-developer.dev',
+		};
+
+		await request(app.getHttpServer())
+			.patch('/api/v1/developer/me')
+			.set('Authorization', auth)
+			.send(socialUrls)
+			.expect(200);
+
+		const setProfile = await request(app.getHttpServer())
+			.get('/api/v1/developer/seed-developer')
+			.expect(200);
+		expect(setProfile.body as Record<string, unknown>).toMatchObject(
+			socialUrls,
+		);
+
+		const clearResponse = await request(app.getHttpServer())
+			.patch('/api/v1/developer/me')
+			.set('Authorization', auth)
+			.send({
+				githubUrl: null,
+				linkedinUrl: null,
+				twitterUrl: null,
+				portfolioUrl: null,
+			})
+			.expect(200);
+		expect(
+			(clearResponse.body as Record<string, unknown>).githubUrl,
+		).toBeNull();
+
+		const clearedProfile = await request(app.getHttpServer())
+			.get('/api/v1/developer/seed-developer')
+			.expect(200);
+		expect(clearedProfile.body).toMatchObject({
+			githubUrl: null,
+			linkedinUrl: null,
+			twitterUrl: null,
+			portfolioUrl: null,
+		});
+	});
+
+	it('rejects empty, null and whitespace-only profile names and empty or whitespace-only registration fields', async () => {
 		const token = await loginSeedDeveloper();
 		const invalidNames: Array<string | null> = ['', null, '   '];
 

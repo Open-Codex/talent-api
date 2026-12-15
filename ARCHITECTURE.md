@@ -176,8 +176,8 @@ and runs the seed against the disposable test database.
 - **Unit tests (`pnpm test`):** 13 suites, 55 passing tests and 1 `it.todo`, database-free.
   `auth.service.spec.ts` covers register/login with hand-rolled Prisma and JWT mocks and
   real bcrypt; `register.dto.spec.ts` and `update-developer.dto.spec.ts` cover the
-  validation rules (empty/null/whitespace-only name and username, bio 500 boundary, URL
-  validation and null clearing); `roles.guard.spec.ts` and `jwt.strategy.spec.ts` cover the auth building
+  validation rules (empty and whitespace-only names/usernames, null profile name, bio 500
+  boundary, URL validation and null clearing); `roles.guard.spec.ts` and `jwt.strategy.spec.ts` cover the auth building
   blocks; `developer.entity.spec.ts` covers the public/own serializer split;
   `app.setup.spec.ts` covers CORS origin resolution by `NODE_ENV`;
   `developer.service.spec.ts`, `project.service.spec.ts` and `skill.service.spec.ts`
@@ -187,12 +187,12 @@ and runs the seed against the disposable test database.
   non-empty schemas, bearer metadata, public profile without `email`, featured `limit`
   bounds and project `:id` 400 responses).
 - **The remaining todo is debt:** mixed-case skill duplicates (issue #59).
-- **E2E (`pnpm test:e2e`):** 3 suites / 38 tests; boots the real `AppModule` through
+- **E2E (`pnpm test:e2e`):** 3 suites / 39 tests; boots the real `AppModule` through
   `configureApp` and covers register/login, `GET /developer`, the featured `limit` validation
   (1 and 50 accepted, default 6, invalid values 400), the profile DTO validation (`bio`
-  ≤ 500 with the 500 boundary accepted, social URLs with invalid values returning 400),
-  empty/null/whitespace-only `name`/`username` rejection on profile update and
-  registration, the public profile
+  ≤ 500 with the 500 boundary accepted, social URLs with invalid values returning 400 and
+  cleared with `null` persisted), empty/null/whitespace-only profile names and empty or
+  whitespace-only registration fields rejected with 400, the public profile
   omitting `email` while `/developer/me` returns the own email, the 401/200 on
   `GET /developer/me`, the 401 on `PATCH /developer/me`, the 200 that persists
   `avatarStyle` and `avatarSeed` (plus their 400 validation), the 403 on `POST /skill` as
