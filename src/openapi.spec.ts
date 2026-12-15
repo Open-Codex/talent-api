@@ -358,4 +358,58 @@ describe('OpenAPI document', () => {
 			}).toEqual({ name, properties: true });
 		}
 	});
+
+	it('documents the stable error shape with codes on every error response', () => {
+		const schemas = document.components?.schemas ?? {};
+		const errorSchema = schemas.ErrorResponseDto
+			? resolveSchema(document, schemas.ErrorResponseDto)
+			: undefined;
+		const codeSchema = errorSchema?.properties?.code as
+			SchemaObject | undefined;
+
+		expect(errorSchema?.properties).toHaveProperty('statusCode');
+		expect(errorSchema?.properties).toHaveProperty('message');
+		expect(errorSchema?.properties).toHaveProperty('error');
+		expect(errorSchema?.properties).toHaveProperty('code');
+		expect(codeSchema?.enum).toEqual(
+			expect.arrayContaining([
+				'VALIDATION_ERROR',
+				'UNAUTHORIZED',
+				'FORBIDDEN',
+				'NOT_FOUND',
+				'CONFLICT',
+				'RATE_LIMITED',
+				'INTERNAL_ERROR',
+				'HTTP_ERROR',
+			]),
+		);
+
+		let errorResponses = 0;
+
+		for (const { key, operation } of collectOperations(document)) {
+			for (const [code, response] of Object.entries(
+				operation.responses ?? {},
+			)) {
+				if (code.startsWith('2') || !response || '$ref' in response) {
+					continue;
+				}
+
+				const schema = response.content?.['application/json']?.schema;
+				const resolved = schema ? resolveSchema(document, schema) : undefined;
+
+				expect({
+					key,
+					code,
+					hasStableErrorShape:
+						resolved?.properties?.statusCode !== undefined &&
+						resolved?.properties?.message !== undefined &&
+						resolved?.properties?.error !== undefined &&
+						resolved?.properties?.code !== undefined,
+				}).toEqual({ key, code, hasStableErrorShape: true });
+				errorResponses += 1;
+			}
+		}
+
+		expect(errorResponses).toBeGreaterThan(0);
+	});
 });

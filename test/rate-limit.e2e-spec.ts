@@ -43,7 +43,11 @@ describe('Rate limiting (e2e)', () => {
 			.set('X-Forwarded-For', clientIp)
 			.expect(429);
 
-		expect(blocked.body).toMatchObject({ statusCode: 429 });
+		expect(blocked.body).toMatchObject({
+			statusCode: 429,
+			error: 'Too Many Requests',
+			code: 'RATE_LIMITED',
+		});
 
 		const retryAfter = Number(blocked.headers['retry-after']);
 		expect(Number.isInteger(retryAfter)).toBe(true);
@@ -106,7 +110,11 @@ describe('Rate limiting (e2e)', () => {
 			.set('X-Forwarded-For', firstClient)
 			.expect(429);
 
-		expect(blocked.body).toMatchObject({ statusCode: 429 });
+		expect(blocked.body).toMatchObject({
+			statusCode: 429,
+			error: 'Too Many Requests',
+			code: 'RATE_LIMITED',
+		});
 
 		const retryAfter = Number(blocked.headers['retry-after']);
 		expect(Number.isInteger(retryAfter)).toBe(true);
