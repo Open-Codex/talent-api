@@ -5,6 +5,31 @@ import type { OpenAPIObject } from '@nestjs/swagger';
 import { DocumentBuilder, SwaggerModule } from '@nestjs/swagger';
 import helmet from 'helmet';
 
+const PRODUCTION_CORS_ORIGINS = [
+	'https://opencodex.app',
+	'https://cv.opencodex.app',
+];
+
+const DEVELOPMENT_CORS_ORIGINS = [
+	'http://localhost:3000',
+	'http://127.0.0.1:3000',
+];
+
+/**
+ * Resolves the allowed CORS origins for the current environment. Production
+ * keeps only the live domains; local development, test and any unset
+ * environment add the local frontend origins.
+ */
+export function resolveCorsOrigins(
+	nodeEnv: string | undefined = process.env.NODE_ENV,
+): string[] {
+	if (nodeEnv === 'production') {
+		return [...PRODUCTION_CORS_ORIGINS];
+	}
+
+	return [...PRODUCTION_CORS_ORIGINS, ...DEVELOPMENT_CORS_ORIGINS];
+}
+
 /**
  * Builds the OpenAPI document metadata shared by the runtime setup and the
  * OpenAPI contract test.
@@ -37,7 +62,7 @@ export function configureApp(app: NestExpressApplication): void {
 	app.set('trust proxy', 'loopback');
 
 	app.enableCors({
-		origin: ['https://opencodex.app', 'https://cv.opencodex.app'],
+		origin: resolveCorsOrigins(),
 		methods: 'GET,HEAD,PUT,PATCH,POST,DELETE,OPTIONS',
 		credentials: true,
 	});

@@ -49,9 +49,12 @@ Create `.env` from `.env.example`:
 DATABASE_URL="postgresql://user:password@host:5432/opencodex_talent?schema=public"
 JWT_SECRET_KEY="change-me"
 PORT=5000
+NODE_ENV=development
 ```
 
 > The variable is `JWT_SECRET_KEY`, not `JWT_SECRET`. Older docs used the wrong name and authentication silently failed.
+
+> CORS allows only `https://opencodex.app` and `https://cv.opencodex.app` when `NODE_ENV=production`; any other value (including unset) also allows `http://localhost:3000` and `http://127.0.0.1:3000` for local development. Production servers must set `NODE_ENV=production` (see `../RUNBOOK.md`).
 
 Generate the Prisma client, apply the committed migrations and start the API:
 
@@ -173,8 +176,8 @@ Enums: `Seniority`, `SkillCategory`, `AvatarStyle`, `DeveloperStatus`, `UserRole
 
 ## Testing and CI
 
-- `pnpm test` runs 10 Jest suites: **41 passing tests and 2 `it.todo`** (verified 2026-12-14). Auth service, guards, JWT strategy, developer entities and the developer/project/skill domain services run with hand-rolled Prisma mocks; no database is needed. The two todos track mixed-case skill duplicates (#59) and the non-transactional skill replacement (B-API-08 / Step 28).
-- `pnpm test:e2e` boots the real `AppModule` through `configureApp` and covers register/login, `GET /developer`, the public profile omitting `email` while `/developer/me` returns the own email, the 401/200 on `GET /developer/me`, the 401 on `PATCH /developer/me`, the 200 that persists `avatarStyle` and `avatarSeed` (plus their 400 validation), the 403 on `POST /skill` as a normal user, the 400 for an unknown DTO field, and the rate limit (the first 20 requests per minute succeed and the 21st returns 429 on the global default; public developer reads allow 120 requests on `GET /developer` and `GET /developer/:username` and 60 on `GET /developer/featured` before returning 429; another client IP keeps its own budget). It applies migrations and seeds the disposable database before the suite.
+- `pnpm test` runs 11 Jest suites: **45 passing tests and 2 `it.todo`** (verified 2026-12-14). Auth service, guards, JWT strategy, developer entities, the CORS origin resolver and the developer/project/skill domain services run with hand-rolled Prisma mocks; no database is needed. The two todos track mixed-case skill duplicates (#59) and the non-transactional skill replacement (B-API-08 / Step 28).
+- `pnpm test:e2e` boots the real `AppModule` through `configureApp` and covers register/login, `GET /developer`, the public profile omitting `email` while `/developer/me` returns the own email, the 401/200 on `GET /developer/me`, the 401 on `PATCH /developer/me`, the 200 that persists `avatarStyle` and `avatarSeed` (plus their 400 validation), the 403 on `POST /skill` as a normal user, the 400 for an unknown DTO field, CORS (`test/cors.e2e-spec.ts`: production origins stay allowed, localhost and `127.0.0.1` are allowed outside production, unknown origins get no CORS header, and `NODE_ENV=production` excludes localhost), and the rate limit (the first 20 requests per minute succeed and the 21st returns 429 on the global default; public developer reads allow 120 requests on `GET /developer` and `GET /developer/:username` and 60 on `GET /developer/featured` before returning 429; another client IP keeps its own budget). It applies migrations and seeds the disposable database before the suite.
 - The e2e harness refuses to run without `TEST_DATABASE_URL`, with `NODE_ENV=production`, when `TEST_DATABASE_URL` resolves to the same database as `DATABASE_URL`, or when a spec contains a focused test (`.only`/`fit`/`fdescribe`).
 - `pnpm openapi:export` writes `openapi.json` from the compiled build and fails if the document exposes `passwordHash`.
 - CI (`.github/workflows/ci.yml`) runs on every pull request and on pushes to `dev`/`main`: frozen install, Prisma generate, migrate deploy on a fresh database, lint, typecheck, build, unit tests, e2e against a PostgreSQL 18 service container, and the OpenAPI artifact. The required check is `Lint, build, unit tests and e2e`.
@@ -189,7 +192,6 @@ Tracked in the roadmap and detailed in [`ARCHITECTURE.md`](./ARCHITECTURE.md):
 
 | Area | Current behavior | Tracked as |
 |---|---|---|
-| CORS | Origins are hardcoded to `https://opencodex.app` and `https://cv.opencodex.app`; `localhost` is blocked | B-API-05 / Step 25 |
 | Featured | `GET /developer/featured` does not validate `limit` | B-API-06 / Step 26 |
 | Projects | `PATCH`/`DELETE /project/:id` with a malformed UUID returns 500 | B-API-07 / Step 27 |
 | Skills | `POST /skill/me` replaces skills without a transaction | B-API-08 / Step 28 |
@@ -202,7 +204,7 @@ Tracked in the roadmap and detailed in [`ARCHITECTURE.md`](./ARCHITECTURE.md):
 
 - Never expose `email` or `passwordHash` in public responses. Public developer routes serialize with `DeveloperPublicEntity`; `GET /developer/me` keeps the authenticated user's own `email`.
 - Rate limit: 20 requests per minute per client IP and route handler via `@nestjs/throttler` (in-memory, single process) for auth, dashboard, mutations and private routes. Public developer reads override the limit with `@Throttle`: `GET /developer/:username` and `GET /developer` allow 120 requests per minute, and `GET /developer/featured` allows 60 (B-API-12). Exceeding any bucket returns 429 with `Retry-After`; allowed responses include `X-RateLimit-Limit`, `X-RateLimit-Remaining` and `X-RateLimit-Reset`. `@nestjs/throttler` `ttl` is in milliseconds, so the config uses `minutes(1)`. Behind nginx, Express trusts only loopback proxies; nginx must connect over loopback and overwrite `X-Forwarded-For` with the verified client IP (`set_real_ip_from` Cloudflare ranges + `real_ip_header CF-Connecting-IP`).
-- CORS is hardcoded to the production origins; local development needs an explicit `localhost` origin (B-API-05).
+- CORS resolves origins from `NODE_ENV`: `production` allows only `https://opencodex.app` and `https://cv.opencodex.app`; any other value (including unset) also allows `http://localhost:3000` and `http://127.0.0.1:3000`. Production must set `NODE_ENV=production` in its environment (the VPS `.env`), otherwise the localhost origins would be allowed there too.
 - Swagger is publicly reachable in production; do not document internal-only endpoints or secrets.
 - `.env` is untracked. Use `.env.example` for key names only and never commit real credentials.
 
