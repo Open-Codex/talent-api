@@ -4,6 +4,7 @@ import {
 	MinLength,
 	IsEnum,
 	IsNotEmpty,
+	Matches,
 } from 'class-validator';
 import { Seniority } from '@prisma/client';
 import { ApiProperty } from '@nestjs/swagger';
@@ -33,6 +34,7 @@ export class RegisterDto {
 	})
 	@IsString()
 	@IsNotEmpty()
+	@Matches(/\S/, { message: '$property must not be blank' })
 	name!: string;
 
 	@ApiProperty({
@@ -42,6 +44,7 @@ export class RegisterDto {
 	})
 	@IsString()
 	@IsNotEmpty()
+	@Matches(/\S/, { message: '$property must not be blank' })
 	username!: string;
 
 	@ApiProperty({
