@@ -3,6 +3,7 @@ import { Test, type TestingModule } from '@nestjs/testing';
 import request from 'supertest';
 import { AppModule } from 'src/app.module';
 import { configureApp } from 'src/app.setup';
+import { PrismaService } from 'src/prisma/prisma.service';
 import { E2E_SEED_DEVELOPER_EMAIL, E2E_SEED_PASSWORD } from './seed-constants';
 
 interface TokenResponse {
@@ -59,6 +60,33 @@ describe('API e2e (real database)', () => {
 			})
 			.expect(201);
 		return (response.body as TokenResponse).access_token;
+	};
+
+	const registerUser = async (
+		label: string,
+	): Promise<{ token: string; profile: DeveloperOwnProfileResponse }> => {
+		const userSuffix = `${label}-${suffix}`;
+		const registerResponse = await request(app.getHttpServer())
+			.post('/api/v1/auth/register')
+			.send({
+				email: `e2e-${userSuffix}@opencodex.test`,
+				password: 'e2e-password',
+				name: 'E2E Skills User',
+				username: `e2e-${userSuffix}`,
+				seniority: 'MID',
+				role: 'Full Stack Developer',
+			})
+			.expect(201);
+		const token = (registerResponse.body as TokenResponse).access_token;
+		const profileResponse = await request(app.getHttpServer())
+			.get('/api/v1/developer/me')
+			.set('Authorization', `Bearer ${token}`)
+			.expect(200);
+
+		return {
+			token,
+			profile: profileResponse.body as DeveloperOwnProfileResponse,
+		};
 	};
 
 	beforeAll(async () => {
@@ -325,5 +353,125 @@ describe('API e2e (real database)', () => {
 		expect(messages.some((message) => message.includes('unexpected'))).toBe(
 			true,
 		);
+	});
+
+	it('deduplicates repeated skill names, including casing variants', async () => {
+		const { token } = await registerUser('dedupe');
+		const response = await request(app.getHttpServer())
+			.post('/api/v1/skill/me')
+			.set('Authorization', `Bearer ${token}`)
+			.send({ skills: ['TypeScript', 'typescript', 'React', 'REACT'] })
+			.expect(201);
+
+		expect(response.body).toEqual({ message: 'Skills updated successfully' });
+
+		const profileResponse = await request(app.getHttpServer())
+			.get('/api/v1/developer/me')
+			.set('Authorization', `Bearer ${token}`)
+			.expect(200);
+		const body = profileResponse.body as DeveloperOwnProfileResponse;
+		const names = body.skills.map(({ skill }) => skill.name).sort();
+
+		expect(names).toEqual(['React', 'TypeScript']);
+	});
+
+	it('keeps the existing skills when a replacement fails midway', async () => {
+		const { token, profile } = await registerUser('rollback');
+		const prisma = app.get(PrismaService);
+		const initialSkill = await prisma.skill.create({
+			data: {
+				name: `e2e-rollback-initial-${suffix}`,
+				category: 'TOOL',
+			},
+		});
+		const replacementSkill = await prisma.skill.create({
+			data: {
+				name: `e2e-rollback-replacement-${suffix}`,
+				category: 'TOOL',
+			},
+		});
+
+		await request(app.getHttpServer())
+			.post('/api/v1/skill/me')
+			.set('Authorization', `Bearer ${token}`)
+			.send({ skills: [initialSkill.name] })
+			.expect(201);
+
+		const functionName = `e2e_fail_skill_${suffix}`;
+		const triggerName = `${functionName}_trg`;
+
+		await prisma.$executeRawUnsafe(
+			`CREATE FUNCTION ${functionName}() RETURNS trigger AS $$ BEGIN IF NEW."developerId" = '${profile.id}'::uuid THEN RAISE EXCEPTION 'e2e forced failure'; END IF; RETURN NEW; END; $$ LANGUAGE plpgsql`,
+		);
+		await prisma.$executeRawUnsafe(
+			`CREATE TRIGGER ${triggerName} BEFORE INSERT ON "DeveloperSkill" FOR EACH ROW EXECUTE FUNCTION ${functionName}()`,
+		);
+
+		try {
+			await request(app.getHttpServer())
+				.post('/api/v1/skill/me')
+				.set('Authorization', `Bearer ${token}`)
+				.send({ skills: [replacementSkill.name] })
+				.expect(500);
+
+			const profileResponse = await request(app.getHttpServer())
+				.get('/api/v1/developer/me')
+				.set('Authorization', `Bearer ${token}`)
+				.expect(200);
+			const body = profileResponse.body as DeveloperOwnProfileResponse;
+
+			expect(body.skills.map(({ skill }) => skill.name)).toEqual([
+				initialSkill.name,
+			]);
+		} finally {
+			await prisma.$executeRawUnsafe(
+				`DROP TRIGGER IF EXISTS ${triggerName} ON "DeveloperSkill"`,
+			);
+			await prisma.$executeRawUnsafe(
+				`DROP FUNCTION IF EXISTS ${functionName}()`,
+			);
+		}
+	});
+
+	it('resolves lowercase input against the mixed-case catalogue and preserves skills when a skill is missing', async () => {
+		const { token } = await registerUser('lookup-missing');
+		const auth = `Bearer ${token}`;
+
+		await request(app.getHttpServer())
+			.post('/api/v1/skill/me')
+			.set('Authorization', auth)
+			.send({ skills: ['typescript'] })
+			.expect(201);
+
+		const initial = await request(app.getHttpServer())
+			.get('/api/v1/developer/me')
+			.set('Authorization', auth)
+			.expect(200);
+		expect(
+			(initial.body as DeveloperOwnProfileResponse).skills
+				.map(({ skill }) => skill.name)
+				.sort(),
+		).toEqual(['TypeScript']);
+
+		const missing = await request(app.getHttpServer())
+			.post('/api/v1/skill/me')
+			.set('Authorization', auth)
+			.send({
+				skills: ['TypeScript', 'typescript', 'NEXT.JS', 'missing-skill'],
+			})
+			.expect(404);
+		expect((missing.body as { message: string }).message).toBe(
+			'One or more skills not found',
+		);
+
+		const after = await request(app.getHttpServer())
+			.get('/api/v1/developer/me')
+			.set('Authorization', auth)
+			.expect(200);
+		expect(
+			(after.body as DeveloperOwnProfileResponse).skills
+				.map(({ skill }) => skill.name)
+				.sort(),
+		).toEqual(['TypeScript']);
 	});
 });
