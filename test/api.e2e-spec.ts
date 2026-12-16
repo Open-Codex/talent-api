@@ -573,6 +573,47 @@ describe('API e2e (real database)', () => {
 		expect(names).toEqual(['React', 'TypeScript']);
 	});
 
+	it('clears all skills when given an empty array', async () => {
+		const { token } = await registerUser('clear-skills');
+		const auth = `Bearer ${token}`;
+
+		await request(app.getHttpServer())
+			.post('/api/v1/skill/me')
+			.set('Authorization', auth)
+			.send({ skills: ['TypeScript', 'React'] })
+			.expect(201);
+
+		const before = await request(app.getHttpServer())
+			.get('/api/v1/developer/me')
+			.set('Authorization', auth)
+			.expect(200);
+		expect(
+			(before.body as DeveloperOwnProfileResponse).skills.length,
+		).toBeGreaterThan(0);
+
+		await request(app.getHttpServer())
+			.post('/api/v1/skill/me')
+			.set('Authorization', auth)
+			.send({ skills: [] })
+			.expect(201);
+
+		const after = await request(app.getHttpServer())
+			.get('/api/v1/developer/me')
+			.set('Authorization', auth)
+			.expect(200);
+		expect((after.body as DeveloperOwnProfileResponse).skills).toEqual([]);
+	});
+
+	it('still rejects a non-array skills payload', async () => {
+		const { token } = await registerUser('invalid-skills');
+
+		await request(app.getHttpServer())
+			.post('/api/v1/skill/me')
+			.set('Authorization', `Bearer ${token}`)
+			.send({ skills: 'TypeScript' })
+			.expect(400);
+	});
+
 	it('keeps the existing skills when a replacement fails midway', async () => {
 		const { token, profile } = await registerUser('rollback');
 		const prisma = app.get(PrismaService);

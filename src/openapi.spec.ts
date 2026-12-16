@@ -149,6 +149,25 @@ function successResponseSchema(
 	return resolveSchema(document, schema);
 }
 
+function requestBodySchema(document: OpenAPIObject, key: string): SchemaObject {
+	const operation = collectOperations(document).find(
+		(candidate) => candidate.key === key,
+	)?.operation;
+	const requestBody = operation?.requestBody;
+
+	if (!requestBody || '$ref' in requestBody) {
+		throw new Error(`Missing request body: ${key}`);
+	}
+
+	const schema = requestBody.content?.['application/json']?.schema;
+
+	if (!schema) {
+		throw new Error(`Missing JSON request schema: ${key}`);
+	}
+
+	return resolveSchema(document, schema);
+}
+
 describe('OpenAPI document', () => {
 	let app: NestExpressApplication;
 	let document: OpenAPIObject;
@@ -251,6 +270,14 @@ describe('OpenAPI document', () => {
 				}).toEqual({ key, mediaType, hasProperties: true });
 			}
 		}
+	});
+
+	it('allows clearing skills with an empty array on POST /skill/me', () => {
+		const schema = requestBodySchema(document, `POST ${API_PREFIX}/skill/me`);
+		const skillsSchema = schema.properties?.skills as SchemaObject | undefined;
+
+		expect(skillsSchema?.type).toBe('array');
+		expect(skillsSchema?.minItems).toBeUndefined();
 	});
 
 	it('documents non-empty success response schemas', () => {
