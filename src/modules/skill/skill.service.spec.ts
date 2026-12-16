@@ -189,6 +189,22 @@ describe('SkillService', () => {
 			expect(result).toEqual({ message: 'Skills updated successfully' });
 		});
 
+		it('clears all skills when given an empty array', async () => {
+			prismaMock.skill.findMany.mockResolvedValue([]);
+			transactionMock.developerSkill.deleteMany.mockResolvedValue({
+				count: 2,
+			});
+
+			const result = await service.assignSkillsToDeveloper('user-1', []);
+
+			expect(prismaMock.$transaction).toHaveBeenCalledTimes(1);
+			expect(transactionMock.developerSkill.deleteMany).toHaveBeenCalledWith({
+				where: { developerId: 'user-1' },
+			});
+			expect(transactionMock.developerSkill.createMany).not.toHaveBeenCalled();
+			expect(result).toEqual({ message: 'Skills updated successfully' });
+		});
+
 		it('throws NotFoundException when any skill is missing', async () => {
 			prismaMock.skill.findMany.mockResolvedValue([
 				{ id: 'skill-1', name: 'TypeScript', category: 'LANGUAGE' },
