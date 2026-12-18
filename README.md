@@ -2,7 +2,7 @@
 
 <div align="center">
   <h3>Powered by NestJS and Prisma</h3>
-  <p>The type-safe REST API behind OpenCodex Talent Hub: authentication, developer profiles, skills and projects.</p>
+  <p>The type-safe REST API behind OpenCodex Talent Hub: authentication, developer profiles, skills, projects and an experimental CV module.</p>
 </div>
 
 ---
@@ -150,6 +150,13 @@ Global prefix: `/api/v1`. All routes below are relative to it.
 | GET | `/project/:id` | JWT | Project profile |
 | PATCH | `/project/:id` | JWT + owner | Update project |
 | DELETE | `/project/:id` | JWT + owner | Delete project |
+| GET | `/cv` | JWT | List own CVs (experimental) |
+| GET | `/cv/:id` | JWT | Get an own CV by id (experimental) |
+| POST | `/cv` | JWT | Create a CV (`title`, `content`, `isDefault`) (experimental) |
+| PATCH | `/cv/:id` | JWT | Update an own CV (experimental) |
+| DELETE | `/cv/:id` | JWT | Delete an own CV (experimental) |
+
+> **Experimental `/cv` API:** these five JWT endpoints exist but are in a testing phase. Both the endpoints and the CV tool may change drastically; do not treat this contract as stable. Today they are covered only by the OpenAPI contract test (no dedicated unit or e2e suite).
 
 Project `:id` parameters are validated as UUIDs; malformed ids return 400. `GET /developer` accepts an optional boolean `remoteOk` (`true` or `false`); any other value returns 400. `PATCH /developer/me` validates `bio` (≤ 500 characters), accepts `null` to clear optional social URLs and rejects non-URL strings; `POST /auth/register` and `PATCH /developer/me` require a non-empty, non-whitespace `name`, and registration also requires a non-empty, non-whitespace `username`; an explicit `name: null` is rejected with 400 while omitting `name` keeps the partial-update behavior (B-API-10).
 
@@ -173,7 +180,7 @@ Errors use a stable shape produced by the global exception filter (B-API-11): `{
 | `Skill` | Unique name + `SkillCategory` |
 | `DeveloperSkill` | Many-to-many join with cascading deletes |
 | `Project` | Belongs to a developer; `title`, `description`, `repoUrl`, `productionUrl` |
-| `Cv` | Model exists but has no module, service or endpoint |
+| `Cv` | Used by the experimental `/cv` module (testing phase: endpoints and CV tool may change drastically) |
 
 Enums: `Seniority`, `SkillCategory`, `AvatarStyle`, `DeveloperStatus`, `UserRole`.
 
@@ -197,7 +204,7 @@ Tracked in the roadmap and detailed in [`ARCHITECTURE.md`](./ARCHITECTURE.md):
 
 | Area | Current behavior | Tracked as |
 |---|---|---|
-| CV | `Cv` model has no API | Fase 2 / Step 50 |
+| CV | Experimental `/cv` CRUD (5 JWT endpoints); endpoints and CV tool may change drastically | Fase 2 / Step 50 (decide whether to integrate or keep the separate project) |
 
 ## Security notes
 

@@ -82,10 +82,11 @@ There is no environment validation: `src/config/configuration.ts` and
 | `developer` | Public directory, public profile, own-profile read and update |
 | `skill` | Public catalogue, admin creation, self-assignment |
 | `project` | Authenticated project CRUD |
+| `cv` | Authenticated CV CRUD (`/cv`); **experimental**: endpoints and the CV tool may change drastically |
 | `prisma` | Global `PrismaService` using `PrismaPg` |
 | `app` | “Hello World” at `GET /api/v1` |
 
-There are no `admin`, `users`, `cv`, `health` or public project modules. Prisma access
+There are no `admin`, `users`, `health` or public project modules. The `cv` module exists but is experimental (testing phase). Prisma access
 lives in services, never in controllers; guards are applied per route.
 
 ## 6. HTTP surface
@@ -110,6 +111,15 @@ All routes are relative to `/api/v1`.
 | GET | `/project/:id` | JWT | Project profile |
 | PATCH | `/project/:id` | JWT + owner | Two-step ownership check, then update |
 | DELETE | `/project/:id` | JWT + owner | Two-step ownership check, then delete |
+| GET | `/cv` | JWT | List own CVs; experimental |
+| GET | `/cv/:id` | JWT | Own CV by id; experimental |
+| POST | `/cv` | JWT | Create CV (`title`, `content`, `isDefault`); experimental |
+| PATCH | `/cv/:id` | JWT | Update own CV; experimental |
+| DELETE | `/cv/:id` | JWT | Delete own CV; experimental |
+
+The `/cv` endpoints are experimental (testing phase): both the endpoints and the CV tool
+may change drastically, so do not treat the contract as stable. Today they are covered
+only by the OpenAPI contract test.
 
 Project `:id` parameters are validated with `ParseUUIDPipe` (B-API-07); malformed ids
 return 400 before Prisma. Since Step 29 (B-API-10), `UpdateDeveloperDto` enforces
@@ -157,7 +167,7 @@ Throttler headers (`Retry-After`, `X-RateLimit-*`) are preserved on 429. Swagger
 | `Skill` | UUIDv7 `id`, unique `name`, `category` | N-M `Developer` |
 | `DeveloperSkill` | Composite PK `(developerId, skillId)` | Cascades on both FKs |
 | `Project` | UUIDv7 `id`, `developerId`, `title`, `description`, `repoUrl`, `productionUrl` | Cascades from `Developer` |
-| `Cv` | UUIDv7 `id`, `developerId`, `title`, `content`, `isDefault` | Model only; no module or endpoint |
+| `Cv` | UUIDv7 `id`, `developerId`, `title`, `content`, `isDefault` | Used by the experimental `cv` module (`/cv`); endpoints and CV tool may change drastically |
 
 Enums: `Seniority`, `SkillCategory`, `AvatarStyle`, `DeveloperStatus`, `UserRole`.
 `role` (job title) and `systemRole` (permissions) are different fields.
