@@ -80,7 +80,7 @@ was verified on PostgreSQL 17 and 18. Prisma generates UUIDv7 IDs with
 Known schema problems:
 
 - `Project.developerId` and `Cv.developerId` have no indexes.
-- `Cv` has no module, service, controller or endpoint.
+- `Cv` is served by the experimental `cv` module (5 JWT endpoints under `/cv`) in a testing phase: both the endpoints and the CV tool may change drastically, and it only has OpenAPI contract coverage (no dedicated unit or e2e specs).
 
 ## Security rules
 
