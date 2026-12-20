@@ -1,11 +1,13 @@
 import {
 	Injectable,
+	BadRequestException,
 	ConflictException,
 	NotFoundException,
 } from '@nestjs/common';
-import type { Skill } from '@prisma/client';
+import type { Skill, SkillCategory } from '@prisma/client';
 import { PrismaService } from 'src/prisma/prisma.service';
 import { CreateSkillDto } from './dto/create-skill.dto';
+import { UpdateSkillDto } from './dto/update-skill.dto';
 
 @Injectable()
 export class SkillService {
@@ -32,6 +34,63 @@ export class SkillService {
 		return this.prisma.skill.findMany({
 			orderBy: { name: 'asc' },
 		});
+	}
+
+	async updateSkill(id: string, dto: UpdateSkillDto) {
+		if (dto.name === undefined && dto.category === undefined) {
+			throw new BadRequestException(
+				'At least one of name or category is required',
+			);
+		}
+
+		const skill = await this.prisma.skill.findUnique({ where: { id } });
+
+		if (!skill) {
+			throw new NotFoundException('Skill not found');
+		}
+
+		const data: { name?: string; category?: SkillCategory } = {};
+
+		if (dto.name !== undefined) {
+			data.name = dto.name.trim().toLocaleLowerCase();
+		}
+
+		if (dto.category !== undefined) {
+			data.category = dto.category;
+		}
+
+		if (data.name !== undefined) {
+			const duplicate = await this.prisma.skill.findFirst({
+				where: {
+					name: { equals: data.name, mode: 'insensitive' },
+					NOT: { id },
+				},
+			});
+
+			if (duplicate) {
+				throw new ConflictException('Skill already exists');
+			}
+		}
+
+		return this.prisma.skill.update({
+			where: { id },
+			data,
+		});
+	}
+
+	async deleteSkill(id: string) {
+		await this.prisma.$transaction(async (tx) => {
+			const skill = await tx.skill.findUnique({ where: { id } });
+
+			if (!skill) {
+				throw new NotFoundException('Skill not found');
+			}
+
+			await tx.developerSkill.deleteMany({ where: { skillId: id } });
+			await tx.skill.delete({ where: { id } });
+		});
+
+		return { message: 'Skill deleted' };
 	}
 
 	async assignSkillsToDeveloper(userId: string, skills: string[]) {
