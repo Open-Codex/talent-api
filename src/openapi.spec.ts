@@ -417,6 +417,15 @@ describe('OpenAPI document', () => {
 				documented: true,
 			});
 		}
+		expect(operation?.parameters).toEqual(
+			expect.arrayContaining([
+				expect.objectContaining({
+					name: 'id',
+					in: 'path',
+					required: true,
+				}),
+			]),
+		);
 	});
 
 	it('documents the admin skill update and delete contracts', () => {
@@ -451,6 +460,17 @@ describe('OpenAPI document', () => {
 			}).toEqual({ code, documented: true });
 		}
 		expect(deleteOperation?.requestBody).toBeUndefined();
+		for (const operation of [updateOperation, deleteOperation]) {
+			expect(operation?.parameters).toEqual(
+				expect.arrayContaining([
+					expect.objectContaining({
+						name: 'id',
+						in: 'path',
+						required: true,
+					}),
+				]),
+			);
+		}
 	});
 
 	it('marks exactly the operations that require bearer authentication', () => {
