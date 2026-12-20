@@ -102,7 +102,7 @@ All routes are relative to `/api/v1`.
 | GET | `/developer/featured` | Public | `limit` 1–50 (default 6); 400 on invalid values |
 | GET | `/developer/:username` | Public | Skills and projects included; serialized with `DeveloperPublicEntity` (no `email`) |
 | GET | `/developer/me` | JWT | Own full profile with skills, projects and own `email`; 401 without or with an invalid token |
-| PATCH | `/developer/me` | JWT | Updates own profile; validates `name`, `bio` (≤ 500), social URLs and `avatarSeed` (≤ 64); accepts `avatarStyle` |
+| PATCH | `/developer/me` | JWT | Updates own profile; validates `name`, `bio` (≤ 500), social URLs, `avatarSeed` (≤ 64) and `status` (`DeveloperStatus` enum); accepts `avatarStyle` |
 | GET | `/skill` | Public | Full catalogue |
 | POST | `/skill` | JWT + `ADMIN` | Creates a skill |
 | POST | `/skill/me` | JWT | Replaces all own skills in one transaction; deduplicates repeated names (case-insensitive); an empty array clears all skills |
@@ -125,9 +125,11 @@ Project `:id` parameters are validated with `ParseUUIDPipe` (B-API-07); malforme
 return 400 before Prisma. Since Step 29 (B-API-10), `UpdateDeveloperDto` enforces
 `@MaxLength(500)` on `bio`, `@IsUrl()` on the four social URLs (optional, cleared with
 `null`) and `@IsNotEmpty()` + `@Matches(/\S/)` on `name`; `@ValidateIf` rejects an explicit
-`name: null` while allowing the field to be omitted from a partial PATCH. `RegisterDto`
-enforces `@IsNotEmpty()` + `@Matches(/\S/)` on `name` and `username`. Paginated responses
-are `{ data, meta: { total, page, lastPage } }`.
+`name: null` while allowing the field to be omitted from a partial PATCH. Since Step 41,
+`UpdateDeveloperDto` also accepts `status` (`AVAILABLE`, `BUSY` or `UNAVAILABLE`, Swagger
+enum) and rejects any other value, including `null`, with 400. `RegisterDto` enforces
+`@IsNotEmpty()` + `@Matches(/\S/)` on `name` and `username`. Paginated responses are
+`{ data, meta: { total, page, lastPage } }`.
 Delete and assign operations return `{ message }`. Every error response uses the stable
 shape produced by the global exception filter (B-API-11): `{ statusCode, message, error,
 code }`. `message` is a string or an array of validation messages, `error` is the HTTP
@@ -190,11 +192,11 @@ and runs the seed against the disposable test database.
 
 ## 9. Testing and CI
 
-- **Unit tests (`pnpm test`):** 14 suites, 68 passing tests and 1 `it.todo`, database-free.
+- **Unit tests (`pnpm test`):** 14 suites, 71 passing tests and 1 `it.todo`, database-free.
   `auth.service.spec.ts` covers register/login with hand-rolled Prisma and JWT mocks and
   real bcrypt; `register.dto.spec.ts` and `update-developer.dto.spec.ts` cover the
   validation rules (empty and whitespace-only names/usernames, null profile name, bio 500
-  boundary, URL validation and null clearing); `roles.guard.spec.ts` and `jwt.strategy.spec.ts` cover the auth building
+  boundary, URL validation and null clearing, `status` enum and null rejection); `roles.guard.spec.ts` and `jwt.strategy.spec.ts` cover the auth building
   blocks; `developer.entity.spec.ts` covers the public/own serializer split;
   `app.setup.spec.ts` covers CORS origin resolution by `NODE_ENV`;
   `http-exception.filter.spec.ts` covers the global error filter (status/message mapping,
@@ -202,14 +204,14 @@ and runs the seed against the disposable test database.
   without leaking details and server-side logging);
   `developer.service.spec.ts`, `project.service.spec.ts` and `skill.service.spec.ts`
   cover filters (including `remoteOk` true/false), pagination, ownership, duplicates,
-  missing records and clearing all skills with an empty array.
+  missing records, own-profile updates (including `status`) and clearing all skills with an empty array.
   `app.controller.spec.ts` covers the hello response; `prisma.service.spec.ts` is a
   smoke test; `openapi.spec.ts` validates the contract (paths, unique `operationId`s,
   non-empty schemas, login success status 200, bearer metadata, public profile without `email`, featured `limit`
-  bounds, the `remoteOk` query parameter, empty-array clearing on `POST /skill/me` and project `:id` 400 responses, and the stable error shape with its `code`
+  bounds, the `remoteOk` query parameter, the `status` enum on the profile update payload, empty-array clearing on `POST /skill/me` and project `:id` 400 responses, and the stable error shape with its `code`
   enum on every documented error response).
 - **The remaining todo is debt:** mixed-case skill duplicates (issue #59).
-- **E2E (`pnpm test:e2e`):** 4 suites / 49 tests; boots the real `AppModule` through
+- **E2E (`pnpm test:e2e`):** 4 suites / 51 tests; boots the real `AppModule` through
   `configureApp` and covers register (201) and login (200), `GET /developer` (including
   `remoteOk=true`/`false` filtering and 400 for invalid values), the featured `limit` validation
   (1 and 50 accepted, default 6, invalid values 400), the profile DTO validation (`bio`
@@ -218,7 +220,8 @@ and runs the seed against the disposable test database.
   whitespace-only registration fields rejected with 400, the public profile
   omitting `email` while `/developer/me` returns the own email, the 401/200 on
   `GET /developer/me`, the 401 on `PATCH /developer/me`, the 200 that persists
-  `avatarStyle` and `avatarSeed` (plus their 400 validation), the 403 on `POST /skill` as
+  `avatarStyle` and `avatarSeed` (plus their 400 validation), the 200 that persists
+  `status` and exposes it in the public profile and list filter (plus 400 for invalid values), the 403 on `POST /skill` as
   a normal user, the transactional skill replacement (repeated names deduplicated; an
   empty array clears all skills and persists; a non-array payload stays 400; a forced
   database failure rolls back and keeps the previous skills), the 400 for an

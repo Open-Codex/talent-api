@@ -11,7 +11,7 @@ import {
 	IsEnum,
 	ValidateIf,
 } from 'class-validator';
-import { Seniority, AvatarStyle } from '@prisma/client';
+import { Seniority, AvatarStyle, DeveloperStatus } from '@prisma/client';
 import { ApiPropertyOptional } from '@nestjs/swagger';
 
 export class UpdateDeveloperDto {
@@ -104,6 +104,15 @@ export class UpdateDeveloperDto {
 	@IsOptional()
 	@IsBoolean()
 	remoteOk?: boolean;
+
+	@ApiPropertyOptional({
+		description: 'Current availability status',
+		enum: DeveloperStatus,
+		example: DeveloperStatus.AVAILABLE,
+	})
+	@ValidateIf((dto: UpdateDeveloperDto) => dto.status !== undefined)
+	@IsEnum(DeveloperStatus)
+	status?: DeveloperStatus;
 
 	@ApiPropertyOptional({
 		description: 'GitHub profile URL',
