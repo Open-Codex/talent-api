@@ -28,12 +28,14 @@ interface DeveloperProfileResponse {
 	role: string;
 	avatarStyle: string;
 	avatarSeed: string;
+	status: string;
 }
 
 interface DeveloperOwnProfileResponse {
 	id: string;
 	email: string;
 	username: string;
+	status: string;
 	skills: Array<{ skill: { name: string; category: string } }>;
 	projects: Array<{ title: string }>;
 }
@@ -347,6 +349,80 @@ describe('API e2e (real database)', () => {
 			messages.some(
 				(message) =>
 					message.includes('avatarSeed') && message.includes('string'),
+			),
+		).toBe(true);
+	});
+
+	it('updates status, persists it and exposes it in the public profile and list filter', async () => {
+		const statusUser = {
+			email: `e2e-status-${suffix}@opencodex.test`,
+			password: 'e2e-password',
+			name: 'E2E Status User',
+			username: `e2e-status-${suffix}`,
+			seniority: 'MID',
+			role: `Status Filter ${suffix}`,
+		};
+		const registerResponse = await request(app.getHttpServer())
+			.post('/api/v1/auth/register')
+			.send(statusUser)
+			.expect(201);
+		const token = (registerResponse.body as TokenResponse).access_token;
+
+		const patchResponse = await request(app.getHttpServer())
+			.patch('/api/v1/developer/me')
+			.set('Authorization', `Bearer ${token}`)
+			.send({ status: 'BUSY' })
+			.expect(200);
+		expect((patchResponse.body as DeveloperProfileResponse).status).toBe(
+			'BUSY',
+		);
+
+		const meResponse = await request(app.getHttpServer())
+			.get('/api/v1/developer/me')
+			.set('Authorization', `Bearer ${token}`)
+			.expect(200);
+		expect((meResponse.body as DeveloperOwnProfileResponse).status).toBe(
+			'BUSY',
+		);
+
+		const publicResponse = await request(app.getHttpServer())
+			.get(`/api/v1/developer/${statusUser.username}`)
+			.expect(200);
+		expect((publicResponse.body as DeveloperProfileResponse).status).toBe(
+			'BUSY',
+		);
+
+		const listResponse = await request(app.getHttpServer())
+			.get('/api/v1/developer')
+			.query({ status: 'BUSY', role: statusUser.role })
+			.expect(200);
+		const list = listResponse.body as {
+			data: Array<{ username: string; status: string }>;
+			meta: { total: number };
+		};
+
+		expect(list.meta.total).toBe(1);
+		expect(list.data[0]).toMatchObject({
+			username: statusUser.username,
+			status: 'BUSY',
+		});
+	});
+
+	it('rejects an invalid status value', async () => {
+		const token = await loginSeedDeveloper();
+		const response = await request(app.getHttpServer())
+			.patch('/api/v1/developer/me')
+			.set('Authorization', `Bearer ${token}`)
+			.send({ status: 'ON_VACATION' })
+			.expect(400);
+		const body = response.body as ValidationErrorResponse & { code?: string };
+		const messages = Array.isArray(body.message) ? body.message : [];
+
+		expect(body.code).toBe('VALIDATION_ERROR');
+		expect(
+			messages.some(
+				(message) =>
+					message.includes('status') && message.includes('AVAILABLE'),
 			),
 		).toBe(true);
 	});

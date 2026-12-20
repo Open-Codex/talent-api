@@ -46,6 +46,7 @@ interface DeveloperUpdatedRecord {
 	id: string;
 	avatarStyle: string;
 	avatarSeed: string;
+	status?: string;
 }
 
 describe('DeveloperService', () => {
@@ -256,6 +257,24 @@ describe('DeveloperService', () => {
 			expect(prismaMock.developer.update).toHaveBeenCalledWith({
 				where: { id: 'dev-1' },
 				data: { avatarStyle: 'GEOMETRIC', avatarSeed: 'custom-seed' },
+			});
+			expect(result).toEqual(updated);
+		});
+
+		it('persists the availability status for the current developer', async () => {
+			const updated: DeveloperUpdatedRecord = {
+				id: 'dev-1',
+				avatarStyle: 'GEOMETRIC',
+				avatarSeed: 'custom-seed',
+				status: 'BUSY',
+			};
+			prismaMock.developer.update.mockResolvedValue(updated);
+
+			const result = await service.updateProfile('dev-1', { status: 'BUSY' });
+
+			expect(prismaMock.developer.update).toHaveBeenCalledWith({
+				where: { id: 'dev-1' },
+				data: { status: 'BUSY' },
 			});
 			expect(result).toEqual(updated);
 		});
