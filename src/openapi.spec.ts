@@ -360,6 +360,19 @@ describe('OpenAPI document', () => {
 		});
 	});
 
+	it('documents the availability status enum on the profile update payload', () => {
+		const schema = requestBodySchema(
+			document,
+			`PATCH ${API_PREFIX}/developer/me`,
+		);
+		const statusSchema = schema.properties?.status as SchemaObject | undefined;
+
+		expect(statusSchema).toMatchObject({
+			enum: ['AVAILABLE', 'BUSY', 'UNAVAILABLE'],
+			example: 'AVAILABLE',
+		});
+	});
+
 	it('documents the 400 response for malformed project ids', () => {
 		for (const method of ['GET', 'PATCH', 'DELETE']) {
 			const operation = collectOperations(document).find(

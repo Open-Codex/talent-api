@@ -76,4 +76,20 @@ describe('UpdateDeveloperDto', () => {
 		expect(await validationErrors({ name: 'Ada Lovelace' })).toHaveLength(0);
 		expect(await validationErrors({})).toHaveLength(0);
 	});
+
+	it('accepts valid availability statuses and rejects invalid values', async () => {
+		for (const status of ['AVAILABLE', 'BUSY', 'UNAVAILABLE']) {
+			expect(await validationErrors({ status })).toHaveLength(0);
+		}
+
+		for (const status of ['ON_VACATION', 'available', '', null]) {
+			const errors = await validationErrors({ status });
+
+			expect(errorFor(errors, 'status')?.constraints?.isEnum).toContain(
+				'status',
+			);
+		}
+
+		expect(await validationErrors({})).toHaveLength(0);
+	});
 });
