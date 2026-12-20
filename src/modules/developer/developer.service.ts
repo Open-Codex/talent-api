@@ -189,4 +189,26 @@ export class DeveloperService {
 
 		return updated;
 	}
+
+	async setFeatured(id: string, featured: boolean) {
+		const developer = await this.prisma.developer.findUnique({
+			where: { id },
+			select: { id: true },
+		});
+
+		if (!developer) {
+			throw new NotFoundException('Developer not found');
+		}
+
+		return this.prisma.developer.update({
+			where: { id },
+			data: { featured },
+			select: {
+				id: true,
+				username: true,
+				name: true,
+				featured: true,
+			},
+		});
+	}
 }

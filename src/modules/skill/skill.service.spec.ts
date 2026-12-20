@@ -1,4 +1,8 @@
-import { ConflictException, NotFoundException } from '@nestjs/common';
+import {
+	BadRequestException,
+	ConflictException,
+	NotFoundException,
+} from '@nestjs/common';
 import { Test, TestingModule } from '@nestjs/testing';
 import type { SkillCategory } from '@prisma/client';
 import { PrismaService } from 'src/prisma/prisma.service';
@@ -11,7 +15,7 @@ interface SkillRecord {
 }
 
 interface FindUniqueArgs {
-	where: { name: string };
+	where: { name?: string; id?: string };
 }
 
 interface CreateArgs {
@@ -22,8 +26,24 @@ interface FindManyArgs {
 	where: { name: { in: string[]; mode: 'insensitive' } };
 }
 
+interface FindFirstArgs {
+	where: {
+		name: { equals: string; mode: 'insensitive' };
+		NOT: { id: string };
+	};
+}
+
+interface UpdateArgs {
+	where: { id: string };
+	data: { name?: string; category?: SkillCategory };
+}
+
+interface DeleteArgs {
+	where: { id: string };
+}
+
 interface DeleteManyArgs {
-	where: { developerId: string };
+	where: { developerId: string } | { skillId: string };
 }
 
 interface CreateManyArgs {
@@ -34,6 +54,10 @@ interface DeveloperSkillTransaction {
 	developerSkill: {
 		deleteMany: (args: DeleteManyArgs) => Promise<{ count: number }>;
 		createMany: (args: CreateManyArgs) => Promise<{ count: number }>;
+	};
+	skill?: {
+		findUnique: (args: FindUniqueArgs) => Promise<SkillRecord | null>;
+		delete: (args: DeleteArgs) => Promise<SkillRecord>;
 	};
 }
 
@@ -47,12 +71,18 @@ describe('SkillService', () => {
 			deleteMany: jest.fn<Promise<{ count: number }>, [DeleteManyArgs]>(),
 			createMany: jest.fn<Promise<{ count: number }>, [CreateManyArgs]>(),
 		},
+		skill: {
+			findUnique: jest.fn<Promise<SkillRecord | null>, [FindUniqueArgs]>(),
+			delete: jest.fn<Promise<SkillRecord>, [DeleteArgs]>(),
+		},
 	};
 
 	const prismaMock = {
 		skill: {
 			findUnique: jest.fn<Promise<SkillRecord | null>, [FindUniqueArgs]>(),
+			findFirst: jest.fn<Promise<SkillRecord | null>, [FindFirstArgs]>(),
 			create: jest.fn<Promise<SkillRecord>, [CreateArgs]>(),
+			update: jest.fn<Promise<SkillRecord>, [UpdateArgs]>(),
 			findMany: jest.fn<Promise<SkillRecord[]>, [FindManyArgs]>(),
 		},
 		$transaction: jest.fn<Promise<unknown>, [TransactionCallback]>(),
@@ -112,6 +142,147 @@ describe('SkillService', () => {
 		});
 
 		it.todo('rejects a duplicate that differs only in casing (issue #59)');
+	});
+
+	describe('updateSkill', () => {
+		it('updates the skill name normalized and the category', async () => {
+			prismaMock.skill.findUnique.mockResolvedValue({
+				id: 'skill-1',
+				name: 'typescript',
+				category: 'LANGUAGE',
+			});
+			prismaMock.skill.findFirst.mockResolvedValue(null);
+			prismaMock.skill.update.mockResolvedValue({
+				id: 'skill-1',
+				name: 'go',
+				category: 'FRAMEWORK',
+			});
+
+			const result = await service.updateSkill('skill-1', {
+				name: '  Go  ',
+				category: 'FRAMEWORK',
+			});
+
+			expect(prismaMock.skill.findUnique).toHaveBeenCalledWith({
+				where: { id: 'skill-1' },
+			});
+			expect(prismaMock.skill.findFirst).toHaveBeenCalledWith({
+				where: {
+					name: { equals: 'go', mode: 'insensitive' },
+					NOT: { id: 'skill-1' },
+				},
+			});
+			expect(prismaMock.skill.update).toHaveBeenCalledWith({
+				where: { id: 'skill-1' },
+				data: { name: 'go', category: 'FRAMEWORK' },
+			});
+			expect(result).toEqual({
+				id: 'skill-1',
+				name: 'go',
+				category: 'FRAMEWORK',
+			});
+		});
+
+		it('updates only the category without checking for name collisions', async () => {
+			prismaMock.skill.findUnique.mockResolvedValue({
+				id: 'skill-1',
+				name: 'typescript',
+				category: 'LANGUAGE',
+			});
+			prismaMock.skill.update.mockResolvedValue({
+				id: 'skill-1',
+				name: 'typescript',
+				category: 'TOOL',
+			});
+
+			await service.updateSkill('skill-1', { category: 'TOOL' });
+
+			expect(prismaMock.skill.findFirst).not.toHaveBeenCalled();
+			expect(prismaMock.skill.update).toHaveBeenCalledWith({
+				where: { id: 'skill-1' },
+				data: { category: 'TOOL' },
+			});
+		});
+
+		it('rejects a rename that collides case-insensitively with another skill', async () => {
+			prismaMock.skill.findUnique.mockResolvedValue({
+				id: 'skill-1',
+				name: 'typescript',
+				category: 'LANGUAGE',
+			});
+			prismaMock.skill.findFirst.mockResolvedValue({
+				id: 'skill-2',
+				name: 'React',
+				category: 'FRAMEWORK',
+			});
+
+			await expect(
+				service.updateSkill('skill-1', { name: 'react' }),
+			).rejects.toBeInstanceOf(ConflictException);
+			await expect(
+				service.updateSkill('skill-1', { name: 'react' }),
+			).rejects.toThrow('Skill already exists');
+			expect(prismaMock.skill.update).not.toHaveBeenCalled();
+		});
+
+		it('rejects an empty payload before touching the database', async () => {
+			await expect(service.updateSkill('skill-1', {})).rejects.toBeInstanceOf(
+				BadRequestException,
+			);
+			expect(prismaMock.skill.findUnique).not.toHaveBeenCalled();
+			expect(prismaMock.skill.update).not.toHaveBeenCalled();
+		});
+
+		it('throws NotFoundException when the skill does not exist', async () => {
+			prismaMock.skill.findUnique.mockResolvedValue(null);
+
+			await expect(
+				service.updateSkill('missing', { category: 'TOOL' }),
+			).rejects.toBeInstanceOf(NotFoundException);
+			expect(prismaMock.skill.update).not.toHaveBeenCalled();
+		});
+	});
+
+	describe('deleteSkill', () => {
+		it('deletes the skill associations and the skill inside one transaction', async () => {
+			transactionMock.skill.findUnique.mockResolvedValue({
+				id: 'skill-1',
+				name: 'typescript',
+				category: 'LANGUAGE',
+			});
+			transactionMock.developerSkill.deleteMany.mockResolvedValue({
+				count: 2,
+			});
+			transactionMock.skill.delete.mockResolvedValue({
+				id: 'skill-1',
+				name: 'typescript',
+				category: 'LANGUAGE',
+			});
+
+			const result = await service.deleteSkill('skill-1');
+
+			expect(prismaMock.$transaction).toHaveBeenCalledTimes(1);
+			expect(transactionMock.skill.findUnique).toHaveBeenCalledWith({
+				where: { id: 'skill-1' },
+			});
+			expect(transactionMock.developerSkill.deleteMany).toHaveBeenCalledWith({
+				where: { skillId: 'skill-1' },
+			});
+			expect(transactionMock.skill.delete).toHaveBeenCalledWith({
+				where: { id: 'skill-1' },
+			});
+			expect(result).toEqual({ message: 'Skill deleted' });
+		});
+
+		it('throws NotFoundException and deletes nothing when the skill does not exist', async () => {
+			transactionMock.skill.findUnique.mockResolvedValue(null);
+
+			await expect(service.deleteSkill('missing')).rejects.toBeInstanceOf(
+				NotFoundException,
+			);
+			expect(transactionMock.developerSkill.deleteMany).not.toHaveBeenCalled();
+			expect(transactionMock.skill.delete).not.toHaveBeenCalled();
+		});
 	});
 
 	describe('assignSkillsToDeveloper', () => {

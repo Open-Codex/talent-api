@@ -1,6 +1,17 @@
-import { Controller, Post, Get, Body, UseGuards } from '@nestjs/common';
+import {
+	Controller,
+	Post,
+	Get,
+	Patch,
+	Delete,
+	Body,
+	Param,
+	ParseUUIDPipe,
+	UseGuards,
+} from '@nestjs/common';
 import { SkillService } from './skill.service';
 import { CreateSkillDto } from './dto/create-skill.dto';
+import { UpdateSkillDto } from './dto/update-skill.dto';
 import { AssignSkillsDto } from './dto/assign-skills.dto';
 import { JwtAuthGuard } from 'src/common/guards/jwt-auth.guard';
 import { CurrentUser } from 'src/common/decorators/current-user.decorator';
@@ -9,6 +20,7 @@ import { UserRole } from '@prisma/client';
 import {
 	ApiTags,
 	ApiOperation,
+	ApiParam,
 	ApiBearerAuth,
 	ApiOkResponse,
 	ApiCreatedResponse,
@@ -72,6 +84,86 @@ export class SkillController {
 	})
 	findAll() {
 		return this.skillService.findAll();
+	}
+
+	@Patch(':id')
+	@UseGuards(JwtAuthGuard, RolesGuard)
+	@Roles(UserRole.ADMIN)
+	@ApiBearerAuth()
+	@ApiOperation({
+		summary: 'Update a skill in the catalogue',
+		operationId: 'updateSkill',
+	})
+	@ApiParam({
+		name: 'id',
+		description: 'Skill ID',
+		format: 'uuid',
+		example: '0190f3c2-8f2a-7c3e-9b1a-2d4e6f8a0b1c',
+	})
+	@ApiOkResponse({
+		description: 'Updated skill',
+		type: SkillResponseDto,
+	})
+	@ApiBadRequestResponse({
+		description: 'Invalid skill ID or payload',
+		type: ErrorResponseDto,
+	})
+	@ApiUnauthorizedResponse({
+		description: 'Missing or invalid token',
+		type: ErrorResponseDto,
+	})
+	@ApiForbiddenResponse({
+		description: 'Admin role required',
+		type: ErrorResponseDto,
+	})
+	@ApiNotFoundResponse({
+		description: 'Skill not found',
+		type: ErrorResponseDto,
+	})
+	@ApiConflictResponse({
+		description: 'Skill already exists',
+		type: ErrorResponseDto,
+	})
+	update(@Param('id', ParseUUIDPipe) id: string, @Body() dto: UpdateSkillDto) {
+		return this.skillService.updateSkill(id, dto);
+	}
+
+	@Delete(':id')
+	@UseGuards(JwtAuthGuard, RolesGuard)
+	@Roles(UserRole.ADMIN)
+	@ApiBearerAuth()
+	@ApiOperation({
+		summary: 'Delete a skill from the catalogue',
+		operationId: 'deleteSkill',
+	})
+	@ApiParam({
+		name: 'id',
+		description: 'Skill ID',
+		format: 'uuid',
+		example: '0190f3c2-8f2a-7c3e-9b1a-2d4e6f8a0b1c',
+	})
+	@ApiOkResponse({
+		description: 'Skill deleted',
+		type: MessageResponseDto,
+	})
+	@ApiBadRequestResponse({
+		description: 'Invalid skill ID',
+		type: ErrorResponseDto,
+	})
+	@ApiUnauthorizedResponse({
+		description: 'Missing or invalid token',
+		type: ErrorResponseDto,
+	})
+	@ApiForbiddenResponse({
+		description: 'Admin role required',
+		type: ErrorResponseDto,
+	})
+	@ApiNotFoundResponse({
+		description: 'Skill not found',
+		type: ErrorResponseDto,
+	})
+	remove(@Param('id', ParseUUIDPipe) id: string) {
+		return this.skillService.deleteSkill(id);
 	}
 
 	@Post('me')

@@ -24,8 +24,11 @@ const EXPECTED_OPERATIONS: Record<string, string> = {
 	[`GET ${API_PREFIX}/developer/me`]: '200',
 	[`GET ${API_PREFIX}/developer/{username}`]: '200',
 	[`PATCH ${API_PREFIX}/developer/me`]: '200',
+	[`PATCH ${API_PREFIX}/developer/{id}/featured`]: '200',
 	[`POST ${API_PREFIX}/skill`]: '201',
 	[`GET ${API_PREFIX}/skill`]: '200',
+	[`PATCH ${API_PREFIX}/skill/{id}`]: '200',
+	[`DELETE ${API_PREFIX}/skill/{id}`]: '200',
 	[`POST ${API_PREFIX}/skill/me`]: '201',
 	[`POST ${API_PREFIX}/project`]: '201',
 	[`GET ${API_PREFIX}/project/me`]: '200',
@@ -43,7 +46,9 @@ const EXPECTED_BODY_OPERATIONS = [
 	`POST ${API_PREFIX}/auth/register`,
 	`POST ${API_PREFIX}/auth/login`,
 	`PATCH ${API_PREFIX}/developer/me`,
+	`PATCH ${API_PREFIX}/developer/{id}/featured`,
 	`POST ${API_PREFIX}/skill`,
+	`PATCH ${API_PREFIX}/skill/{id}`,
 	`POST ${API_PREFIX}/skill/me`,
 	`POST ${API_PREFIX}/project`,
 	`PATCH ${API_PREFIX}/project/{id}`,
@@ -54,7 +59,10 @@ const EXPECTED_BODY_OPERATIONS = [
 const EXPECTED_SECURED_OPERATIONS = [
 	`GET ${API_PREFIX}/developer/me`,
 	`PATCH ${API_PREFIX}/developer/me`,
+	`PATCH ${API_PREFIX}/developer/{id}/featured`,
 	`POST ${API_PREFIX}/skill`,
+	`PATCH ${API_PREFIX}/skill/{id}`,
+	`DELETE ${API_PREFIX}/skill/{id}`,
 	`POST ${API_PREFIX}/skill/me`,
 	`POST ${API_PREFIX}/project`,
 	`GET ${API_PREFIX}/project/me`,
@@ -384,6 +392,65 @@ describe('OpenAPI document', () => {
 				hasBadRequest: operation?.responses?.['400'] !== undefined,
 			}).toEqual({ method, hasBadRequest: true });
 		}
+	});
+
+	it('documents the admin featured toggle contract', () => {
+		const key = `PATCH ${API_PREFIX}/developer/{id}/featured`;
+		const operation = collectOperations(document).find(
+			(candidate) => candidate.key === key,
+		)?.operation;
+		const schema = requestBodySchema(document, key);
+		const featuredSchema = schema.properties?.featured as
+			SchemaObject | undefined;
+
+		expect(schema.required).toContain('featured');
+		expect(featuredSchema).toMatchObject({
+			type: 'boolean',
+			example: true,
+		});
+		for (const code of ['200', '400', '401', '403', '404']) {
+			expect({
+				code,
+				documented: operation?.responses?.[code] !== undefined,
+			}).toEqual({
+				code,
+				documented: true,
+			});
+		}
+	});
+
+	it('documents the admin skill update and delete contracts', () => {
+		const updateKey = `PATCH ${API_PREFIX}/skill/{id}`;
+		const deleteKey = `DELETE ${API_PREFIX}/skill/{id}`;
+		const updateOperation = collectOperations(document).find(
+			(candidate) => candidate.key === updateKey,
+		)?.operation;
+		const deleteOperation = collectOperations(document).find(
+			(candidate) => candidate.key === deleteKey,
+		)?.operation;
+		const schema = requestBodySchema(document, updateKey);
+		const nameSchema = schema.properties?.name as SchemaObject | undefined;
+		const categorySchema = schema.properties?.category as
+			SchemaObject | undefined;
+
+		expect(schema.required).toBeUndefined();
+		expect(nameSchema).toBeDefined();
+		expect(categorySchema).toMatchObject({
+			enum: ['LANGUAGE', 'FRAMEWORK', 'TOOL', 'DATABASE', 'CLOUD'],
+		});
+		for (const code of ['200', '400', '401', '403', '404', '409']) {
+			expect({
+				code,
+				documented: updateOperation?.responses?.[code] !== undefined,
+			}).toEqual({ code, documented: true });
+		}
+		for (const code of ['200', '400', '401', '403', '404']) {
+			expect({
+				code,
+				documented: deleteOperation?.responses?.[code] !== undefined,
+			}).toEqual({ code, documented: true });
+		}
+		expect(deleteOperation?.requestBody).toBeUndefined();
 	});
 
 	it('marks exactly the operations that require bearer authentication', () => {
