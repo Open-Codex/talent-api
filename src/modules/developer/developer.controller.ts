@@ -1,5 +1,14 @@
-import { Body, Controller, Get, Param, Patch, UseGuards } from '@nestjs/common';
+import {
+	Body,
+	Controller,
+	Get,
+	Param,
+	ParseUUIDPipe,
+	Patch,
+	UseGuards,
+} from '@nestjs/common';
 import { minutes, Throttle } from '@nestjs/throttler';
+import { UserRole } from '@prisma/client';
 import { DeveloperService } from './developer.service';
 import {
 	ApiTags,
@@ -8,6 +17,7 @@ import {
 	ApiOkResponse,
 	ApiBadRequestResponse,
 	ApiUnauthorizedResponse,
+	ApiForbiddenResponse,
 	ApiNotFoundResponse,
 	ApiParam,
 } from '@nestjs/swagger';
@@ -23,6 +33,10 @@ import { JwtAuthGuard } from 'src/common/guards/jwt-auth.guard';
 import { CurrentUser } from 'src/common/decorators/current-user.decorator';
 import type { AuthenticatedUser } from 'src/common/interfaces/authenticated-user.interface';
 import { UpdateDeveloperDto } from './dto/update-developer.dto';
+import { UpdateFeaturedDto } from './dto/update-featured.dto';
+import { DeveloperFeaturedResponseDto } from './dto/developer-featured-response.dto';
+import { RolesGuard } from 'src/common/guards/roles.guard';
+import { Roles } from 'src/common/decorators/roles.decorator';
 import {
 	DeveloperListResponseDto,
 	DeveloperOwnDto,
@@ -148,5 +162,46 @@ export class DeveloperController {
 		@Body() dto: UpdateDeveloperDto,
 	) {
 		return this.developerService.updateProfile(user.userId, dto);
+	}
+
+	@Patch(':id/featured')
+	@UseGuards(JwtAuthGuard, RolesGuard)
+	@Roles(UserRole.ADMIN)
+	@ApiBearerAuth()
+	@ApiOperation({
+		summary: 'Set the featured flag for a developer',
+		operationId: 'setDeveloperFeatured',
+	})
+	@ApiParam({
+		name: 'id',
+		description: 'Developer ID',
+		format: 'uuid',
+		example: '0190f3c2-8f2a-7c3e-9b1a-2d4e6f8a0b1c',
+	})
+	@ApiOkResponse({
+		description: 'Updated featured state',
+		type: DeveloperFeaturedResponseDto,
+	})
+	@ApiBadRequestResponse({
+		description: 'Invalid developer ID or payload',
+		type: ErrorResponseDto,
+	})
+	@ApiUnauthorizedResponse({
+		description: 'Missing or invalid token',
+		type: ErrorResponseDto,
+	})
+	@ApiForbiddenResponse({
+		description: 'Admin role required',
+		type: ErrorResponseDto,
+	})
+	@ApiNotFoundResponse({
+		description: 'Developer not found',
+		type: ErrorResponseDto,
+	})
+	setFeatured(
+		@Param('id', ParseUUIDPipe) id: string,
+		@Body() dto: UpdateFeaturedDto,
+	) {
+		return this.developerService.setFeatured(id, dto.featured);
 	}
 }

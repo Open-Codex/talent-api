@@ -79,8 +79,8 @@ There is no environment validation: `src/config/configuration.ts` and
 | Module | Responsibility |
 |---|---|
 | `auth` | Register, login, JWT issuance, Passport strategy |
-| `developer` | Public directory, public profile, own-profile read and update |
-| `skill` | Public catalogue, admin creation, self-assignment |
+| `developer` | Public directory, public profile, own-profile read and update, admin featured toggle |
+| `skill` | Public catalogue, admin create/edit/delete, self-assignment |
 | `project` | Authenticated project CRUD |
 | `cv` | Authenticated CV CRUD (`/cv`); **experimental**: endpoints and the CV tool may change drastically |
 | `prisma` | Global `PrismaService` using `PrismaPg` |
@@ -103,8 +103,11 @@ All routes are relative to `/api/v1`.
 | GET | `/developer/:username` | Public | Skills and projects included; serialized with `DeveloperPublicEntity` (no `email`) |
 | GET | `/developer/me` | JWT | Own full profile with skills, projects and own `email`; 401 without or with an invalid token |
 | PATCH | `/developer/me` | JWT | Updates own profile; validates `name`, `bio` (≤ 500), social URLs, `avatarSeed` (≤ 64) and `status` (`DeveloperStatus` enum); accepts `avatarStyle` |
+| PATCH | `/developer/:id/featured` | JWT + `ADMIN` | Sets `featured` (`true`/`false`) on a developer; 400 on invalid id/body, 404 when missing; returns `{ id, username, name, featured }` |
 | GET | `/skill` | Public | Full catalogue |
 | POST | `/skill` | JWT + `ADMIN` | Creates a skill |
+| PATCH | `/skill/:id` | JWT + `ADMIN` | Edits `name` and/or `category`; name trimmed, lowercased, unique case-insensitively (409 on duplicate); 400 invalid id/payload, 404 missing |
+| DELETE | `/skill/:id` | JWT + `ADMIN` | In one transaction deletes only that skill's `DeveloperSkill` rows and the skill itself; profiles keep their other skills and projects; 400 invalid id, 404 missing |
 | POST | `/skill/me` | JWT | Replaces all own skills in one transaction; deduplicates repeated names (case-insensitive); an empty array clears all skills |
 | POST | `/project` | JWT | Creates a project |
 | GET | `/project/me` | JWT | Own projects |
@@ -121,8 +124,13 @@ The `/cv` endpoints are experimental (testing phase): both the endpoints and the
 may change drastically, so do not treat the contract as stable. Today they are covered
 only by the OpenAPI contract test.
 
-Project `:id` parameters are validated with `ParseUUIDPipe` (B-API-07); malformed ids
-return 400 before Prisma. Since Step 29 (B-API-10), `UpdateDeveloperDto` enforces
+Project `:id` parameters are validated with `ParseUUIDPipe` (B-API-07) on project routes,
+and the admin moderation routes also validate `:id` with `ParseUUIDPipe`
+(`PATCH /developer/:id/featured`, `PATCH /skill/:id`, `DELETE /skill/:id`); malformed ids
+return 400 before Prisma. The admin routes use `@UseGuards(JwtAuthGuard, RolesGuard)` +
+`@Roles(UserRole.ADMIN)` and document 400/401/403/404 (plus 409 on duplicate skill names)
+in Swagger; the SPA reads the featured mark from the public endpoints and the home
+reflects it within its 300 s cache window. Since Step 29 (B-API-10), `UpdateDeveloperDto` enforces
 `@MaxLength(500)` on `bio`, `@IsUrl()` on the four social URLs (optional, cleared with
 `null`) and `@IsNotEmpty()` + `@Matches(/\S/)` on `name`; `@ValidateIf` rejects an explicit
 `name: null` while allowing the field to be omitted from a partial PATCH. Since Step 41,
@@ -192,7 +200,7 @@ and runs the seed against the disposable test database.
 
 ## 9. Testing and CI
 
-- **Unit tests (`pnpm test`):** 14 suites, 71 passing tests and 1 `it.todo`, database-free.
+- **Unit tests (`pnpm test`):** 14 suites, 83 passing tests and 1 `it.todo`, database-free.
   `auth.service.spec.ts` covers register/login with hand-rolled Prisma and JWT mocks and
   real bcrypt; `register.dto.spec.ts` and `update-developer.dto.spec.ts` cover the
   validation rules (empty and whitespace-only names/usernames, null profile name, bio 500
@@ -204,14 +212,17 @@ and runs the seed against the disposable test database.
   without leaking details and server-side logging);
   `developer.service.spec.ts`, `project.service.spec.ts` and `skill.service.spec.ts`
   cover filters (including `remoteOk` true/false), pagination, ownership, duplicates,
-  missing records, own-profile updates (including `status`) and clearing all skills with an empty array.
+  missing records, own-profile updates (including `status`), the admin featured toggle and
+  the skill edit/delete transaction (case-insensitive duplicate check, 400 on empty
+  payload, single transaction deleting only the skill's assignments and the skill), and
+  clearing all skills with an empty array.
   `app.controller.spec.ts` covers the hello response; `prisma.service.spec.ts` is a
   smoke test; `openapi.spec.ts` validates the contract (paths, unique `operationId`s,
   non-empty schemas, login success status 200, bearer metadata, public profile without `email`, featured `limit`
-  bounds, the `remoteOk` query parameter, the `status` enum on the profile update payload, empty-array clearing on `POST /skill/me` and project `:id` 400 responses, and the stable error shape with its `code`
+  bounds, the `remoteOk` query parameter, the `status` enum on the profile update payload, empty-array clearing on `POST /skill/me`, project `:id` 400 responses, the admin featured/skill contracts and their 400/401/403/404/409 responses, and the stable error shape with its `code`
   enum on every documented error response).
 - **The remaining todo is debt:** mixed-case skill duplicates (issue #59).
-- **E2E (`pnpm test:e2e`):** 4 suites / 51 tests; boots the real `AppModule` through
+- **E2E (`pnpm test:e2e`):** 5 suites / 61 tests; boots the real `AppModule` through
   `configureApp` and covers register (201) and login (200), `GET /developer` (including
   `remoteOk=true`/`false` filtering and 400 for invalid values), the featured `limit` validation
   (1 and 50 accepted, default 6, invalid values 400), the profile DTO validation (`bio`
@@ -224,7 +235,11 @@ and runs the seed against the disposable test database.
   `status` and exposes it in the public profile and list filter (plus 400 for invalid values), the 403 on `POST /skill` as
   a normal user, the transactional skill replacement (repeated names deduplicated; an
   empty array clears all skills and persists; a non-array payload stays 400; a forced
-  database failure rolls back and keeps the previous skills), the 400 for an
+  database failure rolls back and keeps the previous skills), the admin endpoints
+  (`test/admin.e2e-spec.ts`: featured toggle 401/403/400/404 and reflection in
+  `GET /developer/featured` and the public profile; skill edit 401/403/400/404/409 and
+  profile propagation; skill delete 401/403/400/404 and cleanup preserving other skills
+  and projects), the 400 for an
   unknown DTO field, the project UUID validation (`GET`/`PATCH`/`DELETE /project/:id`
   return 400 for malformed ids; a valid UUIDv7 reaches the service and returns 404 when
   missing), the stable error format (`test/error-format.e2e-spec.ts`: 400/401/403/404/409

@@ -19,10 +19,11 @@ interface CountArgs {
 
 interface FindUniqueArgs {
 	where: { username?: string; id?: string };
-	include: {
+	include?: {
 		skills: { include: { skill: true } };
 		projects: true;
 	};
+	select?: { id: boolean };
 }
 
 interface DeveloperListRecord {
@@ -37,9 +38,17 @@ interface DeveloperProfileRecord {
 	projects: unknown[];
 }
 
+interface FeaturedDeveloperRecord {
+	id: string;
+	username: string;
+	name: string;
+	featured: boolean;
+}
+
 interface UpdateDeveloperArgs {
 	where: { id: string };
 	data: Prisma.DeveloperUpdateInput;
+	select?: { id: boolean; username: boolean; name: boolean; featured: boolean };
 }
 
 interface DeveloperUpdatedRecord {
@@ -57,10 +66,10 @@ describe('DeveloperService', () => {
 			findMany: jest.fn<Promise<DeveloperListRecord[]>, [FindManyArgs]>(),
 			count: jest.fn<Promise<number>, [CountArgs]>(),
 			findUnique: jest.fn<
-				Promise<DeveloperProfileRecord | null>,
+				Promise<DeveloperProfileRecord | { id: string } | null>,
 				[FindUniqueArgs]
 			>(),
-			update: jest.fn<Promise<DeveloperUpdatedRecord>, [UpdateDeveloperArgs]>(),
+			update: jest.fn<Promise<unknown>, [UpdateDeveloperArgs]>(),
 		},
 	};
 
@@ -292,6 +301,69 @@ describe('DeveloperService', () => {
 				where: { id: 'dev-1' },
 				data: { name: 'Ada Lovelace' },
 			});
+		});
+	});
+
+	describe('setFeatured', () => {
+		it('persists the featured flag and returns the updated summary fields', async () => {
+			const updated: FeaturedDeveloperRecord = {
+				id: 'dev-1',
+				username: 'ada',
+				name: 'Ada Lovelace',
+				featured: true,
+			};
+			prismaMock.developer.findUnique.mockResolvedValue({ id: 'dev-1' });
+			prismaMock.developer.update.mockResolvedValue(updated);
+
+			const result = await service.setFeatured('dev-1', true);
+
+			expect(prismaMock.developer.findUnique).toHaveBeenCalledWith({
+				where: { id: 'dev-1' },
+				select: { id: true },
+			});
+			expect(prismaMock.developer.update).toHaveBeenCalledWith({
+				where: { id: 'dev-1' },
+				data: { featured: true },
+				select: {
+					id: true,
+					username: true,
+					name: true,
+					featured: true,
+				},
+			});
+			expect(result).toEqual(updated);
+		});
+
+		it('can unset the featured flag', async () => {
+			prismaMock.developer.findUnique.mockResolvedValue({ id: 'dev-1' });
+			prismaMock.developer.update.mockResolvedValue({
+				id: 'dev-1',
+				username: 'ada',
+				name: 'Ada Lovelace',
+				featured: false,
+			});
+
+			await service.setFeatured('dev-1', false);
+
+			expect(prismaMock.developer.update).toHaveBeenCalledWith({
+				where: { id: 'dev-1' },
+				data: { featured: false },
+				select: {
+					id: true,
+					username: true,
+					name: true,
+					featured: true,
+				},
+			});
+		});
+
+		it('throws NotFoundException when the developer does not exist', async () => {
+			prismaMock.developer.findUnique.mockResolvedValue(null);
+
+			await expect(service.setFeatured('missing', true)).rejects.toBeInstanceOf(
+				NotFoundException,
+			);
+			expect(prismaMock.developer.update).not.toHaveBeenCalled();
 		});
 	});
 });
