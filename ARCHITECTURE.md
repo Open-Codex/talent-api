@@ -184,9 +184,10 @@ Throttler headers (`Retry-After`, `X-RateLimit-*`) are preserved on 429. Swagger
   username. The authorize request asks for no OAuth scopes (GitHub public profile only).
   Identity is the immutable numeric GitHub user id stored as a unique string (`githubId`),
   never the username. `state` is HMAC-SHA256-signed with domain-separated keys derived from
-  `JWT_SECRET_KEY` and separate `login`/`link` purposes, expires in 10 minutes, and the
-  login flow also checks the HttpOnly `oct_github_oauth_state` cookie nonce; the callback
-  binds `link` to the authenticated user id. State and exchange nonces are single-use:
+  `JWT_SECRET_KEY` and separate `login`/`link` purposes, expires in 10 minutes, and both
+  flows bind it to the HttpOnly `oct_github_oauth_state` cookie nonce set at start
+  (`/auth/github/login` or `/auth/github/link`); the callback requires the matching cookie
+  nonce and binds `link` to the authenticated user id. State and exchange nonces are single-use:
   consumed nonces are stored in `GithubOAuthNonce` (expired rows pruned on each consume),
   so a replayed login callback or exchange code is rejected. The callback exchanges the code server-side
   with `GITHUB_CLIENT_SECRET` (`GITHUB_CALLBACK_URL`), fetches `GET /user` with a 10 s

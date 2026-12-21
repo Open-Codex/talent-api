@@ -63,3 +63,20 @@ Decision: OAuth link from the authenticated dashboard + OAuth login for already-
 - Fix: new `GithubOAuthNonce` table in the same migration (`nonce` PK, `purpose`, `expiresAt`, `createdAt`, index on `expiresAt`); `GithubOAuthService.consumeNonce` prunes expired rows and inserts the nonce, treating a unique conflict (`P2002`) as replay. Login/link callbacks consume the state nonce after validating the cookie/purpose, and `exchangeCode` consumes the exchange nonce before issuing the app JWT. Replays redirect with `invalid_state` (callback) or return 401 (exchange).
 - Regression tests: unit tests for state/exchange consumption and replay; e2e tests `rejects replaying a login callback state/cookie nonce` and `rejects replaying an exchange code`.
 - Re-verified: `pnpm lint` 0/0; `pnpm typecheck`; `pnpm build`; `pnpm test --runInBand` 18 suites / 124 passed + 1 todo; `pnpm test:e2e --runInBand` 7 suites / 79 passed; disposable DB stopped.
+
+### L6 — 2026-12-21 — Native review of the API candidate
+
+- Review lineage `review-f652c9f4f1c6b235`, lenses `review-risk`, `review-resilience`, `review-reliability`, consent granted by the user.
+- Findings: CRITICAL `R1-GITHUB-LINK-CSRF` (link callback trusted only `state.sub`; a victim's GitHub authorization could be linked to an attacker's account), plus non-blocking warnings/suggestions (R4-1, R4-2, R3-LINK-RACE, R3-LOGIN-TOKEN-STALE, R3-* coverage).
+- Refuter corroborated `R1-GITHUB-LINK-CSRF`. One bounded correction (plan declared 80 lines, budget 200) committed as `ba64c5c`: `POST /auth/github/link` now sets the same short-lived HttpOnly `oct_github_oauth_state` cookie nonce as login, `handleLinkCallback` requires the matching cookie nonce before consuming the nonce or exchanging the code (redirects to `dashboard?github=error&reason=invalid_state` otherwise and clears the cookie), link outcomes clear the cookie, frontend `startGithubLink()` sends `credentials: "include"`, and unit/e2e tests cover missing/wrong cookie rejection and cookie attributes.
+- Targeted validator approved the correction (original criteria passed, no regressions). Acknowledgement executed: `review.acknowledge-approved` reported `authority: burned` for target `sha256:384aa69e...`.
+- Non-blocking findings remain as follow-ups (not blocking delivery): concurrent link race (check-then-act), login callback not refreshing stored tokens, missing disabled-OAuth/callback-catch/base64-key/nonce-prune coverage, link-flow unexpected-error redirect page.
+
+### L7 — 2026-12-21 — WEB independent verification and advisory
+
+- Verifier: S1–S8 met, no blockers; real-browser GitHub round-trip pending deployment. Advisory fixed in `31e46e7`: linked GitHub with `githubUsername: null` renders "Connected" instead of "Connected as @".
+- Correction `95ed517`: `AuthService.startGithubLink()` sends `credentials: "include"` so the browser stores the link state cookie; test asserts it. WEB checks re-run: lint 0/0, typecheck, 32 files / 142 tests, build 18 routes.
+
+### L8 — 2026-12-21 — API docs commit and status
+
+- API docs (`README.md`, `ARCHITECTURE.md`, `AGENTS.md`) updated for link cookie binding and committed after the review burn; branch `feat/github-oauth` HEAD includes `f6cd8ae`, `3d6b7f5`, `ba64c5c` plus the docs commit. API review approved and authority burned. WEB review lifecycle pending; user deployment/OAuth App/env vars/PRs still pending.
