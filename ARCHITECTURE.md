@@ -98,7 +98,7 @@ All routes are relative to `/api/v1`.
 | GET | `/` | Public | Hello World; used as a liveness probe |
 | POST | `/auth/register` | Public | 201, returns `{ access_token }` |
 | POST | `/auth/login` | Public | 200, returns `{ access_token }` |
-| GET | `/developer` | Public | `page`, `limit` 1–50, `stack` CSV, `location`, `seniority`, `status`, `role`, `remoteOk` (boolean `true`/`false`) |
+| GET | `/developer` | Public | `page`, `limit` 1–50, `stack` CSV, `location`, `seniority`, `status`, `role`, `remoteOk` (boolean `true`/`false`), `search` (case-insensitive substring on name/username/role) |
 | GET | `/developer/featured` | Public | `limit` 1–50 (default 6); 400 on invalid values |
 | GET | `/developer/:username` | Public | Skills and projects included; serialized with `DeveloperPublicEntity` (no `email`) |
 | GET | `/developer/me` | JWT | Own full profile with skills, projects and own `email`; 401 without or with an invalid token |
@@ -123,6 +123,12 @@ All routes are relative to `/api/v1`.
 The `/cv` endpoints are experimental (testing phase): both the endpoints and the CV tool
 may change drastically, so do not treat the contract as stable. Today they are covered
 only by the OpenAPI contract test.
+
+`GET /developer` accepts an optional `search` parameter (search follow-up, 2026-12-21):
+the term is trimmed and matched case-insensitively with `contains` over `name`,
+`username` and `role` in an `OR` inside the same `where` as the other filters (AND
+combination), preserving the `{ data, meta }` shape and keeping `email` unselected;
+blank terms are ignored and a non-string value returns 400.
 
 Project `:id` parameters are validated with `ParseUUIDPipe` (B-API-07) on project routes,
 and the admin moderation routes also validate `:id` with `ParseUUIDPipe`
@@ -200,7 +206,7 @@ and runs the seed against the disposable test database.
 
 ## 9. Testing and CI
 
-- **Unit tests (`pnpm test`):** 14 suites, 83 passing tests and 1 `it.todo`, database-free.
+- **Unit tests (`pnpm test`):** 14 suites, 86 passing tests and 1 `it.todo`, database-free.
   `auth.service.spec.ts` covers register/login with hand-rolled Prisma and JWT mocks and
   real bcrypt; `register.dto.spec.ts` and `update-developer.dto.spec.ts` cover the
   validation rules (empty and whitespace-only names/usernames, null profile name, bio 500
@@ -211,7 +217,8 @@ and runs the seed against the disposable test database.
   validation message arrays, stable codes, 429 normalization, fallback code, generic 500
   without leaking details and server-side logging);
   `developer.service.spec.ts`, `project.service.spec.ts` and `skill.service.spec.ts`
-  cover filters (including `remoteOk` true/false), pagination, ownership, duplicates,
+  cover filters (including `remoteOk` true/false and the trimmed `search` OR over
+  name/username/role, ignoring blank terms), pagination, ownership, duplicates,
   missing records, own-profile updates (including `status`), the admin featured toggle and
   the skill edit/delete transaction (case-insensitive duplicate check, 400 on empty
   payload, single transaction deleting only the skill's assignments and the skill), and
@@ -219,12 +226,15 @@ and runs the seed against the disposable test database.
   `app.controller.spec.ts` covers the hello response; `prisma.service.spec.ts` is a
   smoke test; `openapi.spec.ts` validates the contract (paths, unique `operationId`s,
   non-empty schemas, login success status 200, bearer metadata, public profile without `email`, featured `limit`
-  bounds, the `remoteOk` query parameter, the `status` enum on the profile update payload, empty-array clearing on `POST /skill/me`, project `:id` 400 responses, the admin featured/skill contracts and their 400/401/403/404/409 responses, and the stable error shape with its `code`
+  bounds, the `remoteOk` and `search` query parameters, the `status` enum on the profile update payload, empty-array clearing on `POST /skill/me`, project `:id` 400 responses, the admin featured/skill contracts and their 400/401/403/404/409 responses, and the stable error shape with its `code`
   enum on every documented error response).
 - **The remaining todo is debt:** mixed-case skill duplicates (issue #59).
-- **E2E (`pnpm test:e2e`):** 5 suites / 61 tests; boots the real `AppModule` through
+- **E2E (`pnpm test:e2e`):** 6 suites / 68 tests; boots the real `AppModule` through
   `configureApp` and covers register (201) and login (200), `GET /developer` (including
-  `remoteOk=true`/`false` filtering and 400 for invalid values), the featured `limit` validation
+  `remoteOk=true`/`false` filtering and 400 for invalid values), developer search
+  (`test/developer-search.e2e-spec.ts`: case-insensitive fragments over name, username and
+  role, AND with existing filters, pagination over matches, empty/whitespace terms, zero
+  results, 400 for a repeated parameter, and no `email`/`passwordHash`), the featured `limit` validation
   (1 and 50 accepted, default 6, invalid values 400), the profile DTO validation (`bio`
   ≤ 500 with the 500 boundary accepted, social URLs with invalid values returning 400 and
   cleared with `null` persisted), empty/null/whitespace-only profile names and empty or

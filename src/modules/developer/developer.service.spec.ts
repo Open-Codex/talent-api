@@ -160,6 +160,39 @@ describe('DeveloperService', () => {
 				where: { remoteOk: false },
 			});
 		});
+
+		it('adds a trimmed case-insensitive search over name, username and role combined with filters', async () => {
+			prismaMock.developer.findMany.mockResolvedValue([]);
+			prismaMock.developer.count.mockResolvedValue(2);
+
+			await service.findAll({ search: '  Ada  ', seniority: 'SENIOR' });
+
+			const expectedWhere: Prisma.DeveloperWhereInput = {
+				seniority: 'SENIOR',
+				OR: [
+					{ name: { contains: 'Ada', mode: 'insensitive' } },
+					{ username: { contains: 'Ada', mode: 'insensitive' } },
+					{ role: { contains: 'Ada', mode: 'insensitive' } },
+				],
+			};
+			const findManyArgs = prismaMock.developer.findMany.mock.calls[0][0];
+
+			expect(findManyArgs.where).toEqual(expectedWhere);
+			expect(prismaMock.developer.count).toHaveBeenCalledWith({
+				where: expectedWhere,
+			});
+		});
+
+		it('ignores empty and whitespace-only search terms', async () => {
+			prismaMock.developer.findMany.mockResolvedValue([]);
+			prismaMock.developer.count.mockResolvedValue(0);
+
+			await service.findAll({ search: '   ' });
+			await service.findAll({ search: '' });
+
+			expect(prismaMock.developer.findMany.mock.calls[0][0].where).toEqual({});
+			expect(prismaMock.developer.findMany.mock.calls[1][0].where).toEqual({});
+		});
 	});
 
 	describe('findFeatured', () => {

@@ -18,11 +18,22 @@ export class DeveloperService {
 			status,
 			role,
 			remoteOk,
+			search,
 		} = query;
 		const skip = (page - 1) * limit;
 		const where: Prisma.DeveloperWhereInput = {};
 
 		// Filters
+		if (search?.trim()) {
+			const term = search.trim();
+
+			where.OR = [
+				{ name: { contains: term, mode: 'insensitive' } },
+				{ username: { contains: term, mode: 'insensitive' } },
+				{ role: { contains: term, mode: 'insensitive' } },
+			];
+		}
+
 		if (location) {
 			where.location = {
 				contains: location,
