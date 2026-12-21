@@ -160,14 +160,18 @@ describe('GithubOAuthService', () => {
 			expect(state).toMatchObject({ purpose: 'login', nonce });
 		});
 
-		it('builds a link URL with a state bound to the authenticated user', () => {
-			const { authorizeUrl } = service.buildLinkRedirect('user-1');
+		it('builds a link URL with a state bound to the authenticated user and its cookie nonce', () => {
+			const { authorizeUrl, nonce } = service.buildLinkRedirect('user-1');
 			const url = new URL(authorizeUrl);
 			const state = stateService.verifyState(
 				url.searchParams.get('state') ?? '',
 			);
 
-			expect(state).toMatchObject({ purpose: 'link', sub: 'user-1' });
+			expect(state).toMatchObject({
+				purpose: 'link',
+				sub: 'user-1',
+				nonce,
+			});
 		});
 
 		it('fails closed when GitHub OAuth is not configured', () => {
@@ -420,8 +424,8 @@ describe('GithubOAuthService', () => {
 			expect(apiMock.exchangeCode).not.toHaveBeenCalled();
 		});
 
-		it('links the account for a link state and redirects to the dashboard', async () => {
-			const { state } = stateService.createState('link', 'user-1');
+		it('links the account for a link state with its browser cookie nonce and redirects to the dashboard', async () => {
+			const { state, nonce } = stateService.createState('link', 'user-1');
 			apiMock.exchangeCode.mockResolvedValue(tokenPayload);
 			apiMock.getUser.mockResolvedValue(githubUser);
 			prismaMock.developer.findUnique
@@ -432,30 +436,64 @@ describe('GithubOAuthService', () => {
 			const result = await service.handleCallback({
 				code: 'code-123',
 				state,
+				cookieNonce: nonce,
 			});
 
 			expect(result).toEqual({
 				redirectUrl: `${FRONTEND_URL}/dashboard?github=linked`,
-				clearStateCookie: false,
+				clearStateCookie: true,
 			});
 			expect(prismaMock.developer.update).toHaveBeenCalledTimes(1);
 		});
 
+		it('rejects a link callback without the matching browser cookie nonce', async () => {
+			const { state, nonce } = stateService.createState('link', 'user-1');
+
+			const missing = await service.handleCallback({
+				code: 'code-123',
+				state,
+			});
+			const wrong = await service.handleCallback({
+				code: 'code-123',
+				state,
+				cookieNonce: `${nonce}-wrong`,
+			});
+
+			for (const result of [missing, wrong]) {
+				expect(result).toEqual({
+					redirectUrl: `${FRONTEND_URL}/dashboard?github=error&reason=invalid_state`,
+					clearStateCookie: true,
+				});
+			}
+			expect(apiMock.exchangeCode).not.toHaveBeenCalled();
+			expect(prismaMock.developer.update).not.toHaveBeenCalled();
+			expect(prismaMock.githubOAuthNonce.create).not.toHaveBeenCalled();
+		});
+
 		it('maps link conflicts and GitHub failures to dashboard error reasons', async () => {
-			const { state } = stateService.createState('link', 'user-1');
+			const first = stateService.createState('link', 'user-1');
+			const second = stateService.createState('link', 'user-1');
 			apiMock.exchangeCode.mockResolvedValue(tokenPayload);
 			apiMock.getUser.mockResolvedValue(githubUser);
 			prismaMock.developer.findUnique.mockResolvedValueOnce({
 				id: 'other-user',
 			});
 
-			const taken = await service.handleCallback({ code: 'code', state });
+			const taken = await service.handleCallback({
+				code: 'code',
+				state: first.state,
+				cookieNonce: first.nonce,
+			});
 			expect(taken.redirectUrl).toBe(
 				`${FRONTEND_URL}/dashboard?github=error&reason=github_taken`,
 			);
 
 			apiMock.exchangeCode.mockRejectedValueOnce(new Error('GitHub down'));
-			const failed = await service.handleCallback({ code: 'code', state });
+			const failed = await service.handleCallback({
+				code: 'code',
+				state: second.state,
+				cookieNonce: second.nonce,
+			});
 			expect(failed.redirectUrl).toBe(
 				`${FRONTEND_URL}/dashboard?github=error&reason=oauth_failed`,
 			);

@@ -75,11 +75,11 @@ export class GithubOAuthService {
 		return { authorizeUrl: buildAuthorizeUrl(config, state), nonce };
 	}
 
-	buildLinkRedirect(userId: string): { authorizeUrl: string } {
+	buildLinkRedirect(userId: string): { authorizeUrl: string; nonce: string } {
 		const config = requireGithubOAuthConfig();
-		const { state } = this.stateService.createState('link', userId);
+		const { state, nonce } = this.stateService.createState('link', userId);
 
-		return { authorizeUrl: buildAuthorizeUrl(config, state) };
+		return { authorizeUrl: buildAuthorizeUrl(config, state), nonce };
 	}
 
 	async handleCallback(
@@ -322,8 +322,12 @@ export class GithubOAuthService {
 	): Promise<GithubCallbackResult> {
 		const linkError = (reason: string): GithubCallbackResult => ({
 			redirectUrl: `${frontendUrl}/dashboard?github=error&reason=${reason}`,
-			clearStateCookie: false,
+			clearStateCookie: true,
 		});
+
+		if (!input.cookieNonce || input.cookieNonce !== state.nonce) {
+			return linkError('invalid_state');
+		}
 
 		const consumed = await this.consumeNonce(
 			state.nonce,
@@ -359,7 +363,7 @@ export class GithubOAuthService {
 
 			return {
 				redirectUrl: `${frontendUrl}/dashboard?github=linked`,
-				clearStateCookie: false,
+				clearStateCookie: true,
 			};
 		} catch (error) {
 			if (error instanceof ConflictException) {

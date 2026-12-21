@@ -190,8 +190,23 @@ export class GithubOAuthController {
 		description: 'GitHub OAuth is not configured',
 		type: ErrorResponseDto,
 	})
-	startLink(@CurrentUser() user: AuthenticatedUser) {
-		return this.githubOAuthService.buildLinkRedirect(user.userId);
+	startLink(
+		@CurrentUser() user: AuthenticatedUser,
+		@Res({ passthrough: true }) res: Response,
+	) {
+		const { authorizeUrl, nonce } = this.githubOAuthService.buildLinkRedirect(
+			user.userId,
+		);
+
+		res.cookie(GITHUB_OAUTH_STATE_COOKIE, nonce, {
+			httpOnly: true,
+			sameSite: 'lax',
+			secure: process.env.NODE_ENV === 'production',
+			path: STATE_COOKIE_PATH,
+			maxAge: STATE_COOKIE_MAX_AGE_MS,
+		});
+
+		return { authorizeUrl };
 	}
 
 	@Delete('link')

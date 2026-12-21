@@ -90,7 +90,12 @@ describe('GitHub OAuth e2e (mocked GitHub provider)', () => {
 
 	const startLink = async (
 		token: string,
-	): Promise<{ authorizeUrl: string; state: string }> => {
+	): Promise<{
+		authorizeUrl: string;
+		state: string;
+		cookie: string;
+		setCookie: string;
+	}> => {
 		const response = await request(app.getHttpServer())
 			.post('/api/v1/auth/github/link')
 			.set('Authorization', `Bearer ${token}`)
@@ -98,8 +103,19 @@ describe('GitHub OAuth e2e (mocked GitHub provider)', () => {
 		const authorizeUrl = (response.body as { authorizeUrl: string })
 			.authorizeUrl;
 		const state = new URL(authorizeUrl).searchParams.get('state') ?? '';
+		const setCookie = response.headers['set-cookie'] as unknown as
+			string[] | string | undefined;
+		const nonce = extractCookie(setCookie, STATE_COOKIE);
+		const setCookieText = Array.isArray(setCookie)
+			? setCookie.join('; ')
+			: (setCookie ?? '');
 
-		return { authorizeUrl, state };
+		return {
+			authorizeUrl,
+			state,
+			cookie: `${STATE_COOKIE}=${nonce ?? ''}`,
+			setCookie: setCookieText,
+		};
 	};
 
 	const startLogin = async (): Promise<{
@@ -145,9 +161,9 @@ describe('GitHub OAuth e2e (mocked GitHub provider)', () => {
 		identity: { id: number; login: string },
 	): Promise<void> => {
 		userBody = { ...userBody, id: identity.id, login: identity.login };
-		const { state } = await startLink(token);
+		const { state, cookie } = await startLink(token);
 
-		await callback({ code: 'link-code', state }).expect(302);
+		await callback({ code: 'link-code', state }, cookie).expect(302);
 	};
 
 	beforeAll(async () => {
@@ -220,7 +236,7 @@ describe('GitHub OAuth e2e (mocked GitHub provider)', () => {
 			.expect(401);
 
 		const { token } = await registerUser();
-		const { authorizeUrl } = await startLink(token);
+		const { authorizeUrl, cookie, setCookie } = await startLink(token);
 		const url = new URL(authorizeUrl);
 
 		expect(`${url.origin}${url.pathname}`).toBe(
@@ -231,22 +247,33 @@ describe('GitHub OAuth e2e (mocked GitHub provider)', () => {
 			'http://localhost:5000/api/v1/auth/github/callback',
 		);
 		expect(url.searchParams.has('scope')).toBe(false);
+		expect(cookie).not.toBe(`${STATE_COOKIE}=`);
+		expect(setCookie).toMatch(/HttpOnly/i);
+		expect(setCookie).toMatch(/SameSite=Lax/i);
+		expect(setCookie).toMatch(/Path=\/api\/v1\/auth\/github/i);
+		expect(setCookie).toMatch(/Max-Age=600/i);
 	});
 
 	it('links an existing account, encrypts tokens at rest and hides them from responses', async () => {
 		const { token, username } = await registerUser();
 		const identity = nextGithubIdentity();
 		userBody = { ...userBody, id: identity.id, login: identity.login };
-		const { state } = await startLink(token);
+		const { state, cookie } = await startLink(token);
 
-		const linkResponse = await callback({
-			code: 'link-code',
-			state,
-		}).expect(302);
+		const linkResponse = await callback(
+			{
+				code: 'link-code',
+				state,
+			},
+			cookie,
+		).expect(302);
 
 		expect(linkResponse.headers.location).toBe(
 			`${FRONTEND_URL}/dashboard?github=linked`,
 		);
+		const linkSetCookie = linkResponse.headers['set-cookie'] as unknown as
+			string[] | string | undefined;
+		expect(JSON.stringify(linkSetCookie)).toContain(`${STATE_COOKIE}=;`);
 
 		const meResponse = await request(app.getHttpServer())
 			.get('/api/v1/developer/me')
@@ -382,9 +409,11 @@ describe('GitHub OAuth e2e (mocked GitHub provider)', () => {
 		);
 
 		const { token } = await registerUser();
-		const { state } = await startLink(token);
+		const { state, cookie } = await startLink(token);
 		tokenStatus = 500;
-		const failed = await callback({ code: 'bad-code', state }).expect(302);
+		const failed = await callback({ code: 'bad-code', state }, cookie).expect(
+			302,
+		);
 
 		expect(failed.headers.location).toBe(
 			`${FRONTEND_URL}/dashboard?github=error&reason=oauth_failed`,
@@ -404,10 +433,13 @@ describe('GitHub OAuth e2e (mocked GitHub provider)', () => {
 
 		userBody = { ...userBody, id: identity.id, login: identity.login };
 		const secondState = await startLink(second.token);
-		const taken = await callback({
-			code: 'link-code',
-			state: secondState.state,
-		}).expect(302);
+		const taken = await callback(
+			{
+				code: 'link-code',
+				state: secondState.state,
+			},
+			secondState.cookie,
+		).expect(302);
 
 		expect(taken.headers.location).toBe(
 			`${FRONTEND_URL}/dashboard?github=error&reason=github_taken`,
@@ -425,10 +457,13 @@ describe('GitHub OAuth e2e (mocked GitHub provider)', () => {
 			login: otherIdentity.login,
 		};
 		const firstState = await startLink(first.token);
-		const alreadyLinked = await callback({
-			code: 'link-code',
-			state: firstState.state,
-		}).expect(302);
+		const alreadyLinked = await callback(
+			{
+				code: 'link-code',
+				state: firstState.state,
+			},
+			firstState.cookie,
+		).expect(302);
 
 		expect(alreadyLinked.headers.location).toBe(
 			`${FRONTEND_URL}/dashboard?github=error&reason=already_linked`,
@@ -504,9 +539,15 @@ describe('GitHub OAuth e2e (mocked GitHub provider)', () => {
 	});
 
 	it('rejects replaying a login callback state/cookie nonce', async () => {
-		const { token } = await registerUser();
+		const { username } = await registerUser();
 		const identity = nextGithubIdentity();
-		await linkIdentity(token, identity);
+		await prisma.developer.update({
+			where: { username },
+			data: {
+				githubId: String(identity.id),
+				githubUsername: identity.login,
+			},
+		});
 		userBody = { ...userBody, id: identity.id, login: identity.login };
 		const login = await startLogin();
 		await callback(
@@ -525,9 +566,15 @@ describe('GitHub OAuth e2e (mocked GitHub provider)', () => {
 	});
 
 	it('rejects replaying an exchange code', async () => {
-		const { token } = await registerUser();
+		const { username } = await registerUser();
 		const identity = nextGithubIdentity();
-		await linkIdentity(token, identity);
+		await prisma.developer.update({
+			where: { username },
+			data: {
+				githubId: String(identity.id),
+				githubUsername: identity.login,
+			},
+		});
 		userBody = { ...userBody, id: identity.id, login: identity.login };
 		const login = await startLogin();
 		const callbackResponse = await callback(
