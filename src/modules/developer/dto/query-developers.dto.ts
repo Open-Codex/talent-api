@@ -97,4 +97,12 @@ export class QueryDeveloperDto {
 	})
 	@IsBoolean()
 	remoteOk?: boolean;
+
+	@ApiPropertyOptional({
+		description: 'Case-insensitive search over name, username and role',
+		example: 'Ada',
+	})
+	@IsOptional()
+	@IsString()
+	search?: string;
 }
