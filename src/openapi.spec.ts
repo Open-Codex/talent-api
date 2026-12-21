@@ -368,6 +368,24 @@ describe('OpenAPI document', () => {
 		});
 	});
 
+	it('documents the search filter on the developer list', () => {
+		const operation = collectOperations(document).find(
+			({ key }) => key === `GET ${API_PREFIX}/developer`,
+		)?.operation;
+		const parameter = operation?.parameters?.find(
+			(candidate) => 'name' in candidate && candidate.name === 'search',
+		);
+
+		expect(parameter).toMatchObject({
+			name: 'search',
+			in: 'query',
+			schema: {
+				type: 'string',
+				example: 'Ada',
+			},
+		});
+	});
+
 	it('documents the availability status enum on the profile update payload', () => {
 		const schema = requestBodySchema(
 			document,
