@@ -10,11 +10,17 @@ export interface GithubOAuthStatePayload {
 	exp: number;
 }
 
-interface GithubExchangeCodePayload {
+export interface GithubExchangeCodePayload {
 	purpose: 'exchange';
 	sub: string;
 	nonce: string;
 	exp: number;
+}
+
+export interface VerifiedGithubExchangeCode {
+	userId: string;
+	nonce: string;
+	expiresAt: Date;
 }
 
 const STATE_TTL_SECONDS = 10 * 60;
@@ -90,7 +96,7 @@ export class GithubOAuthStateService {
 		return this.sign(payload, EXCHANGE_CONTEXT);
 	}
 
-	verifyExchangeCode(code: string): string | null {
+	verifyExchangeCode(code: string): VerifiedGithubExchangeCode | null {
 		const payload = this.verify<GithubExchangeCodePayload>(
 			code,
 			EXCHANGE_CONTEXT,
@@ -101,12 +107,18 @@ export class GithubOAuthStateService {
 			payload.purpose !== 'exchange' ||
 			typeof payload.sub !== 'string' ||
 			payload.sub.length === 0 ||
+			typeof payload.nonce !== 'string' ||
+			payload.nonce.length === 0 ||
 			!this.isFresh(payload.exp)
 		) {
 			return null;
 		}
 
-		return payload.sub;
+		return {
+			userId: payload.sub,
+			nonce: payload.nonce,
+			expiresAt: new Date(payload.exp * 1000),
+		};
 	}
 
 	private isFresh(exp: unknown): boolean {

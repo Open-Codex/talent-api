@@ -22,9 +22,9 @@ Tests: API `pnpm lint`, `pnpm typecheck`, `pnpm build`, `pnpm test`, `pnpm test:
 - T2 — RED: API unit/e2e/OpenAPI tests for state, token cipher, GitHub client, link/unlink, login/exchange and error flows. Status: done for the new OAuth helpers/services (focused unit run failed with missing modules before implementation); endpoint/e2e/OpenAPI specs were added alongside the controller and verified GREEN (not observed RED first).
 - T3 — GREEN: Prisma schema + migration, env/cipher/state helpers, GitHub OAuth client, auth and developer endpoints, Swagger and API docs. Status: done.
 - T4 — API checks, assess, commit. Status: in progress.
-- T5 — WEB: branch, regenerate OpenAPI types, login button, callback page, dashboard connected accounts + tests + docs. Status: pending.
-- T6 — WEB checks, assess, commit. Status: pending.
-- T7 — Workspace docs (`architecture.md`, `AGENTS.md`, `RUNBOOK.md`, `ROADMAP.md`), mirror update, close with pending user deploy steps. Status: pending.
+- T5 — WEB: branch, regenerate OpenAPI types, login button, callback page, dashboard connected accounts + tests + docs. Status: done (commit `ccd2776`, branch `feat/github-oauth-login`).
+- T6 — WEB checks, assess, commit. Status: done — `pnpm lint` 0/0, `pnpm typecheck`, `pnpm api-types:check`, `pnpm test` 32 files / 141 tests, `pnpm build` (18 routes); assess `high` / `high_risk` (`review_due`).
+- T7 — Workspace docs (`architecture.md`, `AGENTS.md`, `RUNBOOK.md`, `ROADMAP.md`), mirror update, close with pending user deploy steps. Status: in progress (root docs edited; independent verification and review lifecycle pending).
 
 ## Log
 
@@ -56,3 +56,10 @@ Decision: OAuth link from the authenticated dashboard + OAuth login for already-
 - RED before implementation: focused unit run failed to load the new specs (missing `token-cipher`, `github-oauth-state.service`, `github-api.client`, `github-oauth.service` modules).
 - GREEN: `pnpm lint` 0/0; `pnpm typecheck`; `pnpm build` (`dist/main.js`); `pnpm test --runInBand` 18 suites / 123 passed + 1 todo; `pnpm test:e2e --runInBand` 7 suites / 77 passed against the disposable PostgreSQL 18 container (migration applied from zero); `pnpm openapi:export` includes the 5 GitHub routes, no `githubId`/token fields in the document. Disposable DB stopped with `pnpm test:e2e:db:down`.
 - Deviation: endpoint/OpenAPI/e2e specs were written after the controller existed and verified GREEN; only the helper/service specs observed RED first.
+
+### L5 — 2026-12-21 — Independent verifier blockers fixed (single-use nonces)
+
+- Verifier blockers: (1) the signed exchange code could be replayed within 60 s and `POST /auth/github/exchange` returned 200 twice; (2) the login `state` + cookie nonce could be replayed with a fresh provider code and succeeded twice.
+- Fix: new `GithubOAuthNonce` table in the same migration (`nonce` PK, `purpose`, `expiresAt`, `createdAt`, index on `expiresAt`); `GithubOAuthService.consumeNonce` prunes expired rows and inserts the nonce, treating a unique conflict (`P2002`) as replay. Login/link callbacks consume the state nonce after validating the cookie/purpose, and `exchangeCode` consumes the exchange nonce before issuing the app JWT. Replays redirect with `invalid_state` (callback) or return 401 (exchange).
+- Regression tests: unit tests for state/exchange consumption and replay; e2e tests `rejects replaying a login callback state/cookie nonce` and `rejects replaying an exchange code`.
+- Re-verified: `pnpm lint` 0/0; `pnpm typecheck`; `pnpm build`; `pnpm test --runInBand` 18 suites / 124 passed + 1 todo; `pnpm test:e2e --runInBand` 7 suites / 79 passed; disposable DB stopped.

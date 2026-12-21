@@ -141,3 +141,12 @@ model Cv {
 
 	developer 		 Developer @relation(fields: [developerId], references: [id], onDelete: Cascade)
 }
+
+model GithubOAuthNonce {
+  nonce     String   @id
+  purpose   String
+  expiresAt DateTime
+  createdAt DateTime @default(now())
+
+  @@index([expiresAt])
+}

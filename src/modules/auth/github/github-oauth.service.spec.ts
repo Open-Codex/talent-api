@@ -44,6 +44,14 @@ interface DeveloperUpdateManyArgs {
 	data: Record<string, unknown>;
 }
 
+interface GithubOAuthNonceCreateArgs {
+	data: { nonce: string; purpose: string; expiresAt: Date };
+}
+
+interface GithubOAuthNonceDeleteManyArgs {
+	where: { expiresAt: { lt: Date } };
+}
+
 const githubUser: GithubUserProfile = {
 	id: 12345,
 	login: 'octocat',
@@ -75,6 +83,13 @@ describe('GithubOAuthService', () => {
 			>(),
 			create: jest.fn(),
 		},
+		githubOAuthNonce: {
+			create: jest.fn<Promise<unknown>, [GithubOAuthNonceCreateArgs]>(),
+			deleteMany: jest.fn<
+				Promise<{ count: number }>,
+				[GithubOAuthNonceDeleteManyArgs]
+			>(),
+		},
 	};
 
 	const authMock = {
@@ -102,6 +117,9 @@ describe('GithubOAuthService', () => {
 		process.env.GITHUB_CALLBACK_URL =
 			'http://localhost:5000/api/v1/auth/github/callback';
 		process.env.FRONTEND_URL = FRONTEND_URL;
+
+		prismaMock.githubOAuthNonce.deleteMany.mockResolvedValue({ count: 0 });
+		prismaMock.githubOAuthNonce.create.mockResolvedValue({});
 
 		stateService = new GithubOAuthStateService();
 
@@ -255,7 +273,7 @@ describe('GithubOAuthService', () => {
 	});
 
 	describe('exchangeCode', () => {
-		it('returns an app token for a valid exchange code', async () => {
+		it('returns an app token for a valid exchange code and consumes its nonce', async () => {
 			const code = stateService.createExchangeCode('user-1');
 			prismaMock.developer.findUnique.mockResolvedValue({
 				id: 'user-1',
@@ -266,6 +284,10 @@ describe('GithubOAuthService', () => {
 
 			const result = await service.exchangeCode(code);
 
+			const createArgs = prismaMock.githubOAuthNonce.create.mock.calls[0][0];
+			expect(createArgs.data.purpose).toBe('exchange');
+			expect(typeof createArgs.data.nonce).toBe('string');
+			expect(createArgs.data.expiresAt).toBeInstanceOf(Date);
 			expect(authMock.issueTokenFor).toHaveBeenCalledWith({
 				id: 'user-1',
 				email: 'ada@example.com',
@@ -274,14 +296,23 @@ describe('GithubOAuthService', () => {
 			expect(result).toEqual({ access_token: 'app-jwt' });
 		});
 
-		it('rejects invalid codes and deleted developers', async () => {
+		it('rejects invalid, replayed and deleted-developer codes', async () => {
 			await expect(service.exchangeCode('bad-code')).rejects.toThrow(
 				UnauthorizedException,
 			);
 
 			const code = stateService.createExchangeCode('user-1');
-			prismaMock.developer.findUnique.mockResolvedValue(null);
+			prismaMock.githubOAuthNonce.create.mockRejectedValueOnce({
+				code: 'P2002',
+			});
 			await expect(service.exchangeCode(code)).rejects.toThrow(
+				UnauthorizedException,
+			);
+			expect(prismaMock.developer.findUnique).not.toHaveBeenCalled();
+
+			const secondCode = stateService.createExchangeCode('user-1');
+			prismaMock.developer.findUnique.mockResolvedValue(null);
+			await expect(service.exchangeCode(secondCode)).rejects.toThrow(
 				UnauthorizedException,
 			);
 		});
@@ -315,7 +346,9 @@ describe('GithubOAuthService', () => {
 			const exchangeCode = decodeURIComponent(
 				result.redirectUrl.split('#code=')[1],
 			);
-			expect(stateService.verifyExchangeCode(exchangeCode)).toBe('user-1');
+			expect(stateService.verifyExchangeCode(exchangeCode)).toMatchObject({
+				userId: 'user-1',
+			});
 			expect(prismaMock.developer.create).not.toHaveBeenCalled();
 		});
 
@@ -345,6 +378,25 @@ describe('GithubOAuthService', () => {
 				code: 'code-123',
 				state,
 				cookieNonce: 'wrong-nonce',
+			});
+
+			expect(result.redirectUrl).toBe(
+				`${FRONTEND_URL}/auth/github/callback?error=invalid_state`,
+			);
+			expect(apiMock.exchangeCode).not.toHaveBeenCalled();
+			expect(prismaMock.githubOAuthNonce.create).not.toHaveBeenCalled();
+		});
+
+		it('rejects a replayed login state/cookie nonce', async () => {
+			const { state, nonce } = stateService.createState('login');
+			prismaMock.githubOAuthNonce.create.mockRejectedValueOnce({
+				code: 'P2002',
+			});
+
+			const result = await service.handleCallback({
+				code: 'code-123',
+				state,
+				cookieNonce: nonce,
 			});
 
 			expect(result.redirectUrl).toBe(

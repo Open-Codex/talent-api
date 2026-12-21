@@ -502,4 +502,51 @@ describe('GitHub OAuth e2e (mocked GitHub provider)', () => {
 			.expect(400);
 		expect((missing.body as { code: string }).code).toBe('VALIDATION_ERROR');
 	});
+
+	it('rejects replaying a login callback state/cookie nonce', async () => {
+		const { token } = await registerUser();
+		const identity = nextGithubIdentity();
+		await linkIdentity(token, identity);
+		userBody = { ...userBody, id: identity.id, login: identity.login };
+		const login = await startLogin();
+		await callback(
+			{ code: 'login-n1', state: login.state },
+			login.cookie,
+		).expect(302);
+		const replay = await callback(
+			{ code: 'login-n2', state: login.state },
+			login.cookie,
+		).expect(302);
+
+		expect(replay.headers.location).toBe(
+			`${FRONTEND_URL}/auth/github/callback?error=invalid_state`,
+		);
+		expect(replay.headers.location).not.toContain('#code=');
+	});
+
+	it('rejects replaying an exchange code', async () => {
+		const { token } = await registerUser();
+		const identity = nextGithubIdentity();
+		await linkIdentity(token, identity);
+		userBody = { ...userBody, id: identity.id, login: identity.login };
+		const login = await startLogin();
+		const callbackResponse = await callback(
+			{ code: 'login-code', state: login.state },
+			login.cookie,
+		).expect(302);
+		const exchangeCode = decodeURIComponent(
+			callbackResponse.headers.location.split('#code=')[1],
+		);
+
+		await request(app.getHttpServer())
+			.post('/api/v1/auth/github/exchange')
+			.send({ code: exchangeCode })
+			.expect(200);
+		const replay = await request(app.getHttpServer())
+			.post('/api/v1/auth/github/exchange')
+			.send({ code: exchangeCode })
+			.expect(401);
+
+		expect((replay.body as { code: string }).code).toBe('UNAUTHORIZED');
+	});
 });

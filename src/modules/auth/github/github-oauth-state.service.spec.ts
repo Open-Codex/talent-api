@@ -62,7 +62,10 @@ describe('GithubOAuthStateService', () => {
 
 		expect(service.verifyState(exchangeCode)).toBeNull();
 		expect(service.verifyExchangeCode(state)).toBeNull();
-		expect(service.verifyExchangeCode(exchangeCode)).toBe('user-123');
+		const verified = service.verifyExchangeCode(exchangeCode);
+		expect(verified?.userId).toBe('user-123');
+		expect(typeof verified?.nonce).toBe('string');
+		expect(verified?.expiresAt).toBeInstanceOf(Date);
 	});
 
 	it('rejects expired exchange codes', () => {

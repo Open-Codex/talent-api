@@ -184,16 +184,28 @@ export class GithubOAuthService {
 	}
 
 	async exchangeCode(code: string): Promise<{ access_token: string }> {
-		const userId = this.stateService.verifyExchangeCode(code);
+		const exchange = this.stateService.verifyExchangeCode(code);
 
-		if (!userId) {
+		if (!exchange) {
+			throw new UnauthorizedException(
+				'Invalid or expired GitHub exchange code',
+			);
+		}
+
+		const consumed = await this.consumeNonce(
+			exchange.nonce,
+			'exchange',
+			exchange.expiresAt,
+		);
+
+		if (!consumed) {
 			throw new UnauthorizedException(
 				'Invalid or expired GitHub exchange code',
 			);
 		}
 
 		const developer = await this.prisma.developer.findUnique({
-			where: { id: userId },
+			where: { id: exchange.userId },
 			select: { id: true, email: true, systemRole: true },
 		});
 
@@ -204,6 +216,33 @@ export class GithubOAuthService {
 		}
 
 		return this.authService.issueTokenFor(developer);
+	}
+
+	/**
+	 * Persists a consumed nonce so a signed state or exchange code can only be
+	 * used once. Expired rows are pruned on each consume.
+	 */
+	private async consumeNonce(
+		nonce: string,
+		purpose: 'state' | 'exchange',
+		expiresAt: Date,
+	): Promise<boolean> {
+		await this.prisma.githubOAuthNonce.deleteMany({
+			where: { expiresAt: { lt: new Date() } },
+		});
+
+		try {
+			await this.prisma.githubOAuthNonce.create({
+				data: { nonce, purpose, expiresAt },
+			});
+			return true;
+		} catch (error) {
+			if (isUniqueConstraintError(error)) {
+				return false;
+			}
+
+			throw error;
+		}
 	}
 
 	private async handleLoginCallback(
@@ -217,6 +256,16 @@ export class GithubOAuthService {
 		});
 
 		if (!input.cookieNonce || input.cookieNonce !== state.nonce) {
+			return loginError('invalid_state');
+		}
+
+		const consumed = await this.consumeNonce(
+			state.nonce,
+			'state',
+			new Date(state.exp * 1000),
+		);
+
+		if (!consumed) {
 			return loginError('invalid_state');
 		}
 
@@ -275,6 +324,16 @@ export class GithubOAuthService {
 			redirectUrl: `${frontendUrl}/dashboard?github=error&reason=${reason}`,
 			clearStateCookie: false,
 		});
+
+		const consumed = await this.consumeNonce(
+			state.nonce,
+			'state',
+			new Date(state.exp * 1000),
+		);
+
+		if (!consumed) {
+			return linkError('invalid_state');
+		}
 
 		if (input.error === 'access_denied') {
 			return linkError('access_denied');
