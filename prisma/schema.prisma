@@ -67,6 +67,13 @@ model Developer {
   twitterUrl      String?
   portfolioUrl    String?
 
+  githubId             String?   @unique
+  githubUsername       String?
+  githubAccessToken    String?
+  githubRefreshToken   String?
+  githubTokenExpiresAt DateTime?
+  githubLinkedAt       DateTime?
+
   featured        Boolean  @default(false)
 
   createdAt       DateTime @default(now())

@@ -36,6 +36,8 @@ interface DeveloperProfileRecord {
 	username: string;
 	skills: unknown[];
 	projects: unknown[];
+	githubId?: string | null;
+	githubUsername?: string | null;
 }
 
 interface FeaturedDeveloperRecord {
@@ -233,7 +235,7 @@ describe('DeveloperService', () => {
 					projects: true,
 				},
 			});
-			expect(result).toEqual(developer);
+			expect(result).toEqual({ ...developer, githubLinked: false });
 		});
 
 		it('throws NotFoundException when the username does not exist', async () => {
@@ -267,7 +269,26 @@ describe('DeveloperService', () => {
 					projects: true,
 				},
 			});
-			expect(result).toEqual(developer);
+			expect(result).toEqual({ ...developer, githubLinked: false });
+		});
+
+		it('reports the GitHub link status for the current developer', async () => {
+			const developer: DeveloperProfileRecord = {
+				id: 'dev-1',
+				username: 'ada',
+				skills: [],
+				projects: [],
+				githubId: '12345',
+				githubUsername: 'octocat',
+			};
+			prismaMock.developer.findUnique.mockResolvedValue(developer);
+
+			const result = await service.findMe('dev-1');
+
+			expect(result).toMatchObject({
+				githubLinked: true,
+				githubUsername: 'octocat',
+			});
 		});
 
 		it('throws NotFoundException when the developer does not exist', async () => {
@@ -300,7 +321,7 @@ describe('DeveloperService', () => {
 				where: { id: 'dev-1' },
 				data: { avatarStyle: 'GEOMETRIC', avatarSeed: 'custom-seed' },
 			});
-			expect(result).toEqual(updated);
+			expect(result).toEqual({ ...updated, githubLinked: false });
 		});
 
 		it('persists the availability status for the current developer', async () => {
@@ -318,7 +339,7 @@ describe('DeveloperService', () => {
 				where: { id: 'dev-1' },
 				data: { status: 'BUSY' },
 			});
-			expect(result).toEqual(updated);
+			expect(result).toEqual({ ...updated, githubLinked: false });
 		});
 
 		it('forwards only the provided fields for a partial update', async () => {

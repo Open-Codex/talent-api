@@ -47,7 +47,7 @@ export class AuthService {
 			},
 		});
 
-		return this.generateToken(user.id, user.email, user.systemRole);
+		return this.issueTokenFor(user);
 	}
 
 	async login(dto: LoginDto) {
@@ -68,11 +68,17 @@ export class AuthService {
 			throw new UnauthorizedException('Invalid credentials');
 		}
 
-		return this.generateToken(user.id, user.email, user.systemRole);
+		return this.issueTokenFor(user);
 	}
 
-	private generateToken(userId: string, email: string, systemRole: UserRole) {
-		const payload: JwtPayload = { sub: userId, email, systemRole };
+	issueTokenFor(user: { id: string; email: string; systemRole: UserRole }): {
+		access_token: string;
+	} {
+		const payload: JwtPayload = {
+			sub: user.id,
+			email: user.email,
+			systemRole: user.systemRole,
+		};
 
 		return {
 			access_token: this.jwtService.sign(payload),

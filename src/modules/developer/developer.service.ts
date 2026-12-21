@@ -149,7 +149,10 @@ export class DeveloperService {
 			throw new NotFoundException('Developer not found');
 		}
 
-		return developer;
+		return {
+			...developer,
+			githubLinked: Boolean(developer.githubId),
+		};
 	}
 
 	async findFeatured(limit = 6) {
@@ -198,7 +201,10 @@ export class DeveloperService {
 			data: dto,
 		});
 
-		return updated;
+		return {
+			...updated,
+			githubLinked: Boolean(updated.githubId),
+		};
 	}
 
 	async setFeatured(id: string, featured: boolean) {

@@ -78,7 +78,7 @@ There is no environment validation: `src/config/configuration.ts` and
 
 | Module | Responsibility |
 |---|---|
-| `auth` | Register, login, JWT issuance, Passport strategy |
+| `auth` | Register, login, JWT issuance, Passport strategy, GitHub OAuth (link + login) |
 | `developer` | Public directory, public profile, own-profile read and update, admin featured toggle |
 | `skill` | Public catalogue, admin create/edit/delete, self-assignment |
 | `project` | Authenticated project CRUD |
@@ -98,6 +98,11 @@ All routes are relative to `/api/v1`.
 | GET | `/` | Public | Hello World; used as a liveness probe |
 | POST | `/auth/register` | Public | 201, returns `{ access_token }` |
 | POST | `/auth/login` | Public | 200, returns `{ access_token }` |
+| GET | `/auth/github/login` | Public | 302 to GitHub authorization; sets the HttpOnly `oct_github_oauth_state` cookie nonce |
+| GET | `/auth/github/callback` | Public | OAuth callback for login and link; 302 to the frontend with a result or a one-time exchange code |
+| POST | `/auth/github/exchange` | Public | 200, exchanges the short-lived redirect code for `{ access_token }`; 400 invalid body, 401 invalid/expired code |
+| POST | `/auth/github/link` | JWT | Returns `{ authorizeUrl }` to link GitHub to the current account; 503 when OAuth is not configured |
+| DELETE | `/auth/github/link` | JWT | Unlinks GitHub and clears all stored GitHub fields |
 | GET | `/developer` | Public | `page`, `limit` 1–50, `stack` CSV, `location`, `seniority`, `status`, `role`, `remoteOk` (boolean `true`/`false`), `search` (case-insensitive substring on name/username/role) |
 | GET | `/developer/featured` | Public | `limit` 1–50 (default 6); 400 on invalid values |
 | GET | `/developer/:username` | Public | Skills and projects included; serialized with `DeveloperPublicEntity` (no `email`) |
@@ -174,12 +179,31 @@ Throttler headers (`Retry-After`, `X-RateLimit-*`) are preserved on 429. Swagger
   nginx overwriting `X-Forwarded-For` with the verified client IP.
 - The frontend stores the token in `localStorage`; the API has no refresh, revocation or
   logout endpoint.
+- GitHub OAuth (Step 46): OAuth only links an existing email+password account from the
+  dashboard and logs it in; there is no OAuth registration and no auto-link by email or
+  username. The authorize request asks for no OAuth scopes (GitHub public profile only).
+  Identity is the immutable numeric GitHub user id stored as a unique string (`githubId`),
+  never the username. `state` is HMAC-SHA256-signed with domain-separated keys derived from
+  `JWT_SECRET_KEY` and separate `login`/`link` purposes, expires in 10 minutes, and the
+  login flow also checks the HttpOnly `oct_github_oauth_state` cookie nonce; the callback
+  binds `link` to the authenticated user id. The callback exchanges the code server-side
+  with `GITHUB_CLIENT_SECRET` (`GITHUB_CALLBACK_URL`), fetches `GET /user` with a 10 s
+  timeout and User-Agent, stores the access token (and refresh token/expiry when GitHub
+  returns them) encrypted with AES-256-GCM (`TOKEN_ENCRYPTION_KEY`), and redirects to
+  `FRONTEND_URL`. Login success redirects to `/auth/github/callback#code=<signed 60 s
+  exchange code>`; `POST /auth/github/exchange` trades it for the app JWT. Link conflicts
+  (GitHub id already linked to another developer, or a different GitHub account already
+  linked to this developer) are rejected; relinking the same account is idempotent.
+  Errors redirect to the frontend (`not_linked`, `access_denied`, `invalid_state`,
+  `oauth_failed`, `github_taken`, `already_linked`); tokens, `githubId` and the temporary
+  GitHub `code` are never exposed in responses, Swagger or logs. `GET/PATCH /developer/me`
+  expose only `githubLinked` and `githubUsername`; public responses omit them.
 
 ## 8. Data model
 
 | Model | Key fields | Relations |
 |---|---|---|
-| `Developer` | UUIDv7 `id`, unique `email`/`username`, `passwordHash`, `role` (free text), `seniority`, `experienceYears`, `avatarStyle`, `avatarSeed`, `status`, `featured`, `systemRole`, `bio` (500), `readme`, social URLs | 1-N `Project`, 1-N `Cv`, N-M `Skill` through `DeveloperSkill` |
+| `Developer` | UUIDv7 `id`, unique `email`/`username`, `passwordHash`, `role` (free text), `seniority`, `experienceYears`, `avatarStyle`, `avatarSeed`, `status`, `featured`, `systemRole`, `bio` (500), `readme`, social URLs; GitHub link fields: unique `githubId`, `githubUsername`, encrypted `githubAccessToken`/`githubRefreshToken`, `githubTokenExpiresAt`, `githubLinkedAt` | 1-N `Project`, 1-N `Cv`, N-M `Skill` through `DeveloperSkill` |
 | `Skill` | UUIDv7 `id`, unique `name`, `category` | N-M `Developer` |
 | `DeveloperSkill` | Composite PK `(developerId, skillId)` | Cascades on both FKs |
 | `Project` | UUIDv7 `id`, `developerId`, `title`, `description`, `repoUrl`, `productionUrl` | Cascades from `Developer` |
@@ -190,8 +214,10 @@ Enums: `Seniority`, `SkillCategory`, `AvatarStyle`, `DeveloperStatus`, `UserRole
 
 ### Migrations
 
-The history is baselined: `0_init` plus `20261211130000_drop_uuidv7_defaults`. Prisma
-generates UUIDv7 ids with `uuid(7)`; the schema has no database-side `uuidv7()` default.
+The history is baselined: `0_init`, `20261211130000_drop_uuidv7_defaults` and
+`20261221173000_add_github_oauth` (adds the GitHub link columns and the unique `githubId`
+index). Prisma generates UUIDv7 ids with `uuid(7)`; the schema has no database-side
+`uuidv7()` default.
 `prisma migrate deploy` was verified from an empty database on PostgreSQL 17 and 18.
 Existing databases were baselined with `prisma migrate resolve --applied 0_init` after
 removing the four legacy `_prisma_migrations` rows. Never use `prisma db push` against
@@ -206,12 +232,17 @@ and runs the seed against the disposable test database.
 
 ## 9. Testing and CI
 
-- **Unit tests (`pnpm test`):** 14 suites, 86 passing tests and 1 `it.todo`, database-free.
+- **Unit tests (`pnpm test`):** 18 suites, 123 passing tests and 1 `it.todo`, database-free.
   `auth.service.spec.ts` covers register/login with hand-rolled Prisma and JWT mocks and
-  real bcrypt; `register.dto.spec.ts` and `update-developer.dto.spec.ts` cover the
+  real bcrypt; `github-oauth-state.service.spec.ts`, `token-cipher.spec.ts`,
+  `github-api.client.spec.ts` and `github-oauth.service.spec.ts` cover the GitHub OAuth
+  building blocks (signed state/exchange separation, AES-256-GCM token encryption, mocked
+  GitHub HTTP calls, link/unlink, conflicts, callback redirects and exchange);
+  `register.dto.spec.ts` and `update-developer.dto.spec.ts` cover the
   validation rules (empty and whitespace-only names/usernames, null profile name, bio 500
   boundary, URL validation and null clearing, `status` enum and null rejection); `roles.guard.spec.ts` and `jwt.strategy.spec.ts` cover the auth building
-  blocks; `developer.entity.spec.ts` covers the public/own serializer split;
+  blocks; `developer.entity.spec.ts` covers the public/own serializer split (including the
+  GitHub link fields);
   `app.setup.spec.ts` covers CORS origin resolution by `NODE_ENV`;
   `http-exception.filter.spec.ts` covers the global error filter (status/message mapping,
   validation message arrays, stable codes, 429 normalization, fallback code, generic 500
@@ -229,8 +260,12 @@ and runs the seed against the disposable test database.
   bounds, the `remoteOk` and `search` query parameters, the `status` enum on the profile update payload, empty-array clearing on `POST /skill/me`, project `:id` 400 responses, the admin featured/skill contracts and their 400/401/403/404/409 responses, and the stable error shape with its `code`
   enum on every documented error response).
 - **The remaining todo is debt:** mixed-case skill duplicates (issue #59).
-- **E2E (`pnpm test:e2e`):** 6 suites / 68 tests; boots the real `AppModule` through
-  `configureApp` and covers register (201) and login (200), `GET /developer` (including
+- **E2E (`pnpm test:e2e`):** 7 suites / 77 tests; boots the real `AppModule` through
+  `configureApp` and covers register (201) and login (200), GitHub OAuth with a mocked
+  provider (`test/github-oauth.e2e-spec.ts`: no-scope authorize URL, link/unlink,
+  immutable `githubId`, encrypted tokens at rest, tokens hidden from responses, login via
+  state cookie and one-time exchange code, unlinked account rejection without creating a
+  developer, denied authorization, invalid state, conflicts and provider failures), `GET /developer` (including
   `remoteOk=true`/`false` filtering and 400 for invalid values), developer search
   (`test/developer-search.e2e-spec.ts`: case-insensitive fragments over name, username and
   role, AND with existing filters, pagination over matches, empty/whitespace terms, zero
@@ -284,7 +319,9 @@ and runs the seed against the disposable test database.
   on local databases you can reset.
 - **Environment:** `DATABASE_URL`, `JWT_SECRET_KEY`, `PORT`, `NODE_ENV` (must be
   `production` on production servers; gates the CORS allowlist and the seed guard);
-  `SEED_ADMIN_*` only for development/test seeding; `TEST_DATABASE_URL` for e2e.
+  `SEED_ADMIN_*` only for development/test seeding; `TEST_DATABASE_URL` for e2e;
+  `GITHUB_CLIENT_ID`, `GITHUB_CLIENT_SECRET`, `GITHUB_CALLBACK_URL`,
+  `TOKEN_ENCRYPTION_KEY` (32 bytes) and optional `FRONTEND_URL` for GitHub OAuth.
   `.env` is untracked.
 - **Deploy and rollback:** see the workspace `../RUNBOOK.md`. Current limitation: no
   health endpoint and no versioned PM2 ecosystem file. Rate limiting requires nginx to
@@ -297,9 +334,10 @@ and runs the seed against the disposable test database.
 - One module per domain: controller + service + DTOs, optional entity.
 - Every input goes through a DTO with `class-validator`; the global pipe rejects unknown
   fields with 400.
-- Public serializers must not expose `email` or `passwordHash`. Public developer routes
-  use `DeveloperPublicEntity`; `DeveloperEntity` keeps `email` for the authenticated
-  own-profile routes (`/developer/me`).
+- Public serializers must not expose `email`, `passwordHash` or GitHub token/link secrets.
+  Public developer routes use `DeveloperPublicEntity`; `DeveloperEntity` keeps `email` and
+  exposes only `githubLinked`/`githubUsername` for the authenticated own-profile routes
+  (`/developer/me`). GitHub tokens and `githubId` are never exposed by any serializer.
 - Multi-statement writes belong in `prisma.$transaction`.
 - Add `@ApiProperty`/`@ApiOperation` to new or changed DTOs and routes; the CLI plugin
   fills the rest of the schema.

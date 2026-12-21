@@ -186,6 +186,21 @@ export class DeveloperEntity {
 	portfolioUrl?: string;
 
 	@ApiProperty({
+		description: 'Whether a GitHub account is linked for OAuth login',
+		example: false,
+	})
+	@Expose()
+	githubLinked!: boolean;
+
+	@ApiPropertyOptional({
+		description: 'Linked GitHub username',
+		nullable: true,
+		example: 'jane-doe',
+	})
+	@Expose()
+	githubUsername?: string | null;
+
+	@ApiProperty({
 		description: 'Whether the developer is featured',
 		example: false,
 	})
@@ -236,4 +251,12 @@ export class DeveloperPublicEntity extends DeveloperEntity {
 	@Exclude()
 	@ApiHideProperty()
 	declare email: string;
+
+	@Exclude()
+	@ApiHideProperty()
+	declare githubLinked: boolean;
+
+	@Exclude()
+	@ApiHideProperty()
+	declare githubUsername?: string | null;
 }

@@ -19,6 +19,11 @@ const EXPECTED_OPERATIONS: Record<string, string> = {
 	[`GET ${API_PREFIX}`]: '200',
 	[`POST ${API_PREFIX}/auth/register`]: '201',
 	[`POST ${API_PREFIX}/auth/login`]: '200',
+	[`GET ${API_PREFIX}/auth/github/login`]: '302',
+	[`GET ${API_PREFIX}/auth/github/callback`]: '302',
+	[`POST ${API_PREFIX}/auth/github/exchange`]: '200',
+	[`POST ${API_PREFIX}/auth/github/link`]: '200',
+	[`DELETE ${API_PREFIX}/auth/github/link`]: '200',
 	[`GET ${API_PREFIX}/developer`]: '200',
 	[`GET ${API_PREFIX}/developer/featured`]: '200',
 	[`GET ${API_PREFIX}/developer/me`]: '200',
@@ -45,6 +50,7 @@ const EXPECTED_OPERATIONS: Record<string, string> = {
 const EXPECTED_BODY_OPERATIONS = [
 	`POST ${API_PREFIX}/auth/register`,
 	`POST ${API_PREFIX}/auth/login`,
+	`POST ${API_PREFIX}/auth/github/exchange`,
 	`PATCH ${API_PREFIX}/developer/me`,
 	`PATCH ${API_PREFIX}/developer/{id}/featured`,
 	`POST ${API_PREFIX}/skill`,
@@ -57,6 +63,8 @@ const EXPECTED_BODY_OPERATIONS = [
 ];
 
 const EXPECTED_SECURED_OPERATIONS = [
+	`POST ${API_PREFIX}/auth/github/link`,
+	`DELETE ${API_PREFIX}/auth/github/link`,
 	`GET ${API_PREFIX}/developer/me`,
 	`PATCH ${API_PREFIX}/developer/me`,
 	`PATCH ${API_PREFIX}/developer/{id}/featured`,
@@ -118,13 +126,17 @@ function resolveSchema(
 	return schema;
 }
 
+function isSuccessResponseCode(code: string): boolean {
+	return code.startsWith('2') || code === '302';
+}
+
 function successResponses(
 	operation: OperationObject,
 ): Array<[string, ResponseObject]> {
 	const responses: Array<[string, ResponseObject]> = [];
 
 	for (const [code, response] of Object.entries(operation.responses ?? {})) {
-		if (response && code.startsWith('2') && !('$ref' in response)) {
+		if (response && isSuccessResponseCode(code) && !('$ref' in response)) {
 			responses.push([code, response]);
 		}
 	}
@@ -553,7 +565,7 @@ describe('OpenAPI document', () => {
 			for (const [code, response] of Object.entries(
 				operation.responses ?? {},
 			)) {
-				if (code.startsWith('2') || !response || '$ref' in response) {
+				if (isSuccessResponseCode(code) || !response || '$ref' in response) {
 					continue;
 				}
 
@@ -574,5 +586,62 @@ describe('OpenAPI document', () => {
 		}
 
 		expect(errorResponses).toBeGreaterThan(0);
+	});
+
+	it('documents the GitHub link status on the own profile only', () => {
+		const publicProfile = successResponseSchema(
+			document,
+			`GET ${API_PREFIX}/developer/{username}`,
+			'200',
+		);
+		const ownProfile = successResponseSchema(
+			document,
+			`GET ${API_PREFIX}/developer/me`,
+			'200',
+		);
+
+		expect(ownProfile.properties).toHaveProperty('githubLinked');
+		expect(ownProfile.properties).toHaveProperty('githubUsername');
+		expect(publicProfile.properties).not.toHaveProperty('githubLinked');
+		expect(publicProfile.properties).not.toHaveProperty('githubUsername');
+	});
+
+	it('never exposes GitHub tokens or the immutable GitHub id in the OpenAPI document', () => {
+		const serialized = JSON.stringify(document);
+
+		expect(serialized).not.toContain('githubAccessToken');
+		expect(serialized).not.toContain('githubRefreshToken');
+		expect(serialized).not.toContain('githubId');
+	});
+
+	it('documents the GitHub exchange body and the link endpoint errors', () => {
+		const exchangeKey = `POST ${API_PREFIX}/auth/github/exchange`;
+		const exchangeSchema = requestBodySchema(document, exchangeKey);
+		const codeSchema = exchangeSchema.properties?.code as
+			SchemaObject | undefined;
+
+		expect(exchangeSchema.required).toContain('code');
+		expect(codeSchema).toMatchObject({ type: 'string' });
+
+		const linkOperation = collectOperations(document).find(
+			({ key }) => key === `POST ${API_PREFIX}/auth/github/link`,
+		)?.operation;
+
+		for (const code of ['200', '401', '503']) {
+			expect({
+				code,
+				documented: linkOperation?.responses?.[code] !== undefined,
+			}).toEqual({ code, documented: true });
+		}
+
+		const loginOperation = collectOperations(document).find(
+			({ key }) => key === `GET ${API_PREFIX}/auth/github/login`,
+		)?.operation;
+		const callbackOperation = collectOperations(document).find(
+			({ key }) => key === `GET ${API_PREFIX}/auth/github/callback`,
+		)?.operation;
+
+		expect(loginOperation?.responses).toHaveProperty('302');
+		expect(callbackOperation?.responses).toHaveProperty('302');
 	});
 });
