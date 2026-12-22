@@ -43,6 +43,8 @@ export class DeveloperProfileDto extends DeveloperEntity {}
  */
 export class DeveloperPublicProfileDto extends OmitType(DeveloperEntity, [
 	'email',
+	'githubLinked',
+	'githubUsername',
 ] as const) {}
 
 export class PaginationMetaDto {
