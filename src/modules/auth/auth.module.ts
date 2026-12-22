@@ -4,10 +4,20 @@ import { AuthService } from './auth.service';
 import { JwtModule } from '@nestjs/jwt';
 import { JwtStrategy } from './strategies/jwt.strategy';
 import { ConfigService } from '@nestjs/config';
+import { GithubApiClient } from './github/github-api.client';
+import { GithubOAuthController } from './github/github-oauth.controller';
+import { GithubOAuthService } from './github/github-oauth.service';
+import { GithubOAuthStateService } from './github/github-oauth-state.service';
 
 @Module({
-	controllers: [AuthController],
-	providers: [AuthService, JwtStrategy],
+	controllers: [AuthController, GithubOAuthController],
+	providers: [
+		AuthService,
+		JwtStrategy,
+		GithubOAuthStateService,
+		GithubApiClient,
+		GithubOAuthService,
+	],
 	imports: [
 		JwtModule.registerAsync({
 			inject: [ConfigService],
