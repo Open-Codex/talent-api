@@ -21,10 +21,10 @@ Tests: API `pnpm lint`, `pnpm typecheck`, `pnpm build`, `pnpm test`, `pnpm test:
 - T1 — Sync API `dev`, branch `feat/github-oauth`, this ODD document and Engram mirror. Status: done.
 - T2 — RED: API unit/e2e/OpenAPI tests for state, token cipher, GitHub client, link/unlink, login/exchange and error flows. Status: done for the new OAuth helpers/services (focused unit run failed with missing modules before implementation); endpoint/e2e/OpenAPI specs were added alongside the controller and verified GREEN (not observed RED first).
 - T3 — GREEN: Prisma schema + migration, env/cipher/state helpers, GitHub OAuth client, auth and developer endpoints, Swagger and API docs. Status: done.
-- T4 — API checks, assess, commit. Status: in progress.
-- T5 — WEB: branch, regenerate OpenAPI types, login button, callback page, dashboard connected accounts + tests + docs. Status: done (commit `ccd2776`, branch `feat/github-oauth-login`).
-- T6 — WEB checks, assess, commit. Status: done — `pnpm lint` 0/0, `pnpm typecheck`, `pnpm api-types:check`, `pnpm test` 32 files / 141 tests, `pnpm build` (18 routes); assess `high` / `high_risk` (`review_due`).
-- T7 — Workspace docs (`architecture.md`, `AGENTS.md`, `RUNBOOK.md`, `ROADMAP.md`), mirror update, close with pending user deploy steps. Status: in progress (root docs edited; independent verification and review lifecycle pending).
+- T4 — API checks, assess, commit. Status: done — commits `f6cd8ae`, `3d6b7f5`, `ba64c5c`, `2a6d42c`; independent verification blockers fixed; native review `review-f652c9f4f1c6b235` approved and authority burned.
+- T5 — WEB: branch, regenerate OpenAPI types, login button, callback page, dashboard connected accounts + tests + docs. Status: done (commits `ccd2776`, `31e46e7`, `95ed517`, `681fc2b`).
+- T6 — WEB checks, assess, commit. Status: done — lint 0/0, typecheck, api-types:check, 32 files / 144 tests, build 18 routes; native review `review-4bc5f348210fdb7b` approved and authority burned.
+- T7 — Workspace docs (`architecture.md`, `AGENTS.md`, `RUNBOOK.md`, `ROADMAP.md`), mirror update, close with pending user deploy steps. Status: in progress — docs committed; pending user: GitHub OAuth App, VPS env vars, backup + `prisma:deploy`, API deploy before WEB, push/PR/merge, real-browser smoke.
 
 ## Log
 
@@ -79,4 +79,11 @@ Decision: OAuth link from the authenticated dashboard + OAuth login for already-
 
 ### L8 — 2026-12-21 — API docs commit and status
 
-- API docs (`README.md`, `ARCHITECTURE.md`, `AGENTS.md`) updated for link cookie binding and committed after the review burn; branch `feat/github-oauth` HEAD includes `f6cd8ae`, `3d6b7f5`, `ba64c5c` plus the docs commit. API review approved and authority burned. WEB review lifecycle pending; user deployment/OAuth App/env vars/PRs still pending.
+- API docs (`README.md`, `ARCHITECTURE.md`, `AGENTS.md`) updated for link cookie binding and committed after the review burn; branch `feat/github-oauth` HEAD includes `f6cd8ae`, `3d6b7f5`, `ba64c5c` plus the docs commit. API review approved and authority burned.
+
+### L9 — 2026-12-21 — Native review of the WEB candidate
+
+- Review lineage `review-4bc5f348210fdb7b`, lenses `review-risk`, `review-resilience`, `review-reliability`, consent granted by the user.
+- Findings: CRITICAL `R3-001` (`lib/github-oauth.ts` indexed error/reason message maps with untrusted query values; prototype keys like `__proto__`/`constructor` returned non-string values and could crash React rendering), plus non-blocking warnings/suggestions (Strict Mode double exchange, dashboard loading stuck on bfcache, missing error-branch/Cancel/query-code tests, callback timeout/retry, observability).
+- Refuter corroborated `R3-001`. One bounded correction committed as `681fc2b`: `lookupMessage` guards map access with `Object.prototype.hasOwnProperty.call` and falls back to the generic string; tests cover `__proto__`, `constructor`, `toString` for callback errors and link reasons. Targeted validator approved the correction with no regressions; `review.acknowledge-approved` reported `authority: burned`.
+- Final WEB checks: `pnpm lint` 0/0, `pnpm typecheck`, `pnpm api-types:check`, `pnpm test` 32 files / 144 tests, `pnpm build` 18 routes. Non-blocking findings remain follow-ups.

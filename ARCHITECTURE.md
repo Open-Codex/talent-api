@@ -236,7 +236,7 @@ and runs the seed against the disposable test database.
 
 ## 9. Testing and CI
 
-- **Unit tests (`pnpm test`):** 18 suites, 124 passing tests and 1 `it.todo`, database-free.
+- **Unit tests (`pnpm test`):** 18 suites, 125 passing tests and 1 `it.todo`, database-free.
   `auth.service.spec.ts` covers register/login with hand-rolled Prisma and JWT mocks and
   real bcrypt; `github-oauth-state.service.spec.ts`, `token-cipher.spec.ts`,
   `github-api.client.spec.ts` and `github-oauth.service.spec.ts` cover the GitHub OAuth
@@ -264,12 +264,12 @@ and runs the seed against the disposable test database.
   bounds, the `remoteOk` and `search` query parameters, the `status` enum on the profile update payload, empty-array clearing on `POST /skill/me`, project `:id` 400 responses, the admin featured/skill contracts and their 400/401/403/404/409 responses, and the stable error shape with its `code`
   enum on every documented error response).
 - **The remaining todo is debt:** mixed-case skill duplicates (issue #59).
-- **E2E (`pnpm test:e2e`):** 7 suites / 79 tests; boots the real `AppModule` through
+- **E2E (`pnpm test:e2e`):** 7 suites / 80 tests; boots the real `AppModule` through
   `configureApp` and covers register (201) and login (200), GitHub OAuth with a mocked
-  provider (`test/github-oauth.e2e-spec.ts`: no-scope authorize URL, link/unlink,
-  immutable `githubId`, encrypted tokens at rest, tokens hidden from responses, login via
-  state cookie and one-time exchange code, replay rejection for the login nonce and the
-  exchange code, unlinked account rejection without creating a
+  provider (`test/github-oauth.e2e-spec.ts`: no-scope authorize URL, link/unlink with the
+  browser state cookie, immutable `githubId`, encrypted tokens at rest, tokens hidden
+  from responses, login via state cookie and one-time exchange code, replay rejection for
+  the login nonce and the exchange code, unlinked account rejection without creating a
   developer, denied authorization, invalid state, conflicts and provider failures), `GET /developer` (including
   `remoteOk=true`/`false` filtering and 400 for invalid values), developer search
   (`test/developer-search.e2e-spec.ts`: case-insensitive fragments over name, username and
