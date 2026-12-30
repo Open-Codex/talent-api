@@ -200,7 +200,19 @@ Throttler headers (`Retry-After`, `X-RateLimit-*`) are preserved on 429. Swagger
   Errors redirect to the frontend (`not_linked`, `access_denied`, `invalid_state`,
   `oauth_failed`, `github_taken`, `already_linked`); tokens, `githubId` and the temporary
   GitHub `code` are never exposed in responses, Swagger or logs. `GET/PATCH /developer/me`
-  expose only `githubLinked` and `githubUsername`; public responses omit them.
+  expose only `githubLinked` and `githubUsername`; public responses omit them. Token
+  lifecycle: every successful GitHub login callback persists the freshly exchanged access
+  token, refresh token and expiry encrypted; `GithubOAuthService.getValidAccessToken`
+  refreshes tokens within one minute of expiry (`grant_type=refresh_token`) and stores the
+  rotated encrypted pair; `withGithubAccessToken` retries a 401 once after refreshing and,
+  on persistent 401/revocation, clears only the stored token fields (keeping `githubId`,
+  `githubUsername` and `githubLinkedAt`, so GitHub login still works) and throws
+  `GithubReauthorizationRequiredError`. Refresh errors distinguish GitHub's
+  `bad_refresh_token` (revoked/expired) from transient/config failures (which keep the
+  stored tokens); refreshes are coalesced per developer and DB writes are conditional on
+  the previous refresh token to protect newer rotations. `GithubApiClient` throws
+  `GithubUnauthorizedError` on 401 and `GithubTokenRefreshError` (with `githubError`) when
+  refresh is rejected. No OAuth scopes are requested (public data only).
 
 ## 8. Data model
 
@@ -236,12 +248,14 @@ and runs the seed against the disposable test database.
 
 ## 9. Testing and CI
 
-- **Unit tests (`pnpm test`):** 18 suites, 125 passing tests and 1 `it.todo`, database-free.
+- **Unit tests (`pnpm test`):** 18 suites, 143 passing tests and 1 `it.todo`, database-free.
   `auth.service.spec.ts` covers register/login with hand-rolled Prisma and JWT mocks and
   real bcrypt; `github-oauth-state.service.spec.ts`, `token-cipher.spec.ts`,
   `github-api.client.spec.ts` and `github-oauth.service.spec.ts` cover the GitHub OAuth
   building blocks (signed state/exchange separation, AES-256-GCM token encryption, mocked
-  GitHub HTTP calls, link/unlink, conflicts, callback redirects and exchange);
+  GitHub HTTP calls, refresh-token rotation, `bad_refresh_token` invalidation, transient
+  refresh failures, concurrent refresh coalescing, 401 retry/reauth, link/unlink, conflicts,
+  callback redirects, login token persistence and exchange);
   `register.dto.spec.ts` and `update-developer.dto.spec.ts` cover the
   validation rules (empty and whitespace-only names/usernames, null profile name, bio 500
   boundary, URL validation and null clearing, `status` enum and null rejection); `roles.guard.spec.ts` and `jwt.strategy.spec.ts` cover the auth building
@@ -264,13 +278,15 @@ and runs the seed against the disposable test database.
   bounds, the `remoteOk` and `search` query parameters, the `status` enum on the profile update payload, empty-array clearing on `POST /skill/me`, project `:id` 400 responses, the admin featured/skill contracts and their 400/401/403/404/409 responses, and the stable error shape with its `code`
   enum on every documented error response).
 - **The remaining todo is debt:** mixed-case skill duplicates (issue #59).
-- **E2E (`pnpm test:e2e`):** 7 suites / 80 tests; boots the real `AppModule` through
+- **E2E (`pnpm test:e2e`):** 7 suites / 82 tests; boots the real `AppModule` through
   `configureApp` and covers register (201) and login (200), GitHub OAuth with a mocked
   provider (`test/github-oauth.e2e-spec.ts`: no-scope authorize URL, link/unlink with the
   browser state cookie, immutable `githubId`, encrypted tokens at rest, tokens hidden
-  from responses, login via state cookie and one-time exchange code, replay rejection for
-  the login nonce and the exchange code, unlinked account rejection without creating a
-  developer, denied authorization, invalid state, conflicts and provider failures), `GET /developer` (including
+  from responses, login via state cookie and one-time exchange code, token persistence on
+  login, proactive refresh and revocation clearing token fields while keeping the link,
+  401 refresh/retry, replay rejection for the login nonce and the exchange code, unlinked
+  account rejection without creating a developer, denied authorization, invalid state,
+  conflicts and provider failures), `GET /developer` (including
   `remoteOk=true`/`false` filtering and 400 for invalid values), developer search
   (`test/developer-search.e2e-spec.ts`: case-insensitive fragments over name, username and
   role, AND with existing filters, pagination over matches, empty/whitespace terms, zero
