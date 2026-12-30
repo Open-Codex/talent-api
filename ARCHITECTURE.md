@@ -248,14 +248,16 @@ and runs the seed against the disposable test database.
 
 ## 9. Testing and CI
 
-- **Unit tests (`pnpm test`):** 18 suites, 143 passing tests and 1 `it.todo`, database-free.
+- **Unit tests (`pnpm test`):** 19 suites, 152 passing tests and 1 `it.todo`, database-free.
   `auth.service.spec.ts` covers register/login with hand-rolled Prisma and JWT mocks and
   real bcrypt; `github-oauth-state.service.spec.ts`, `token-cipher.spec.ts`,
-  `github-api.client.spec.ts` and `github-oauth.service.spec.ts` cover the GitHub OAuth
-  building blocks (signed state/exchange separation, AES-256-GCM token encryption, mocked
-  GitHub HTTP calls, refresh-token rotation, `bad_refresh_token` invalidation, transient
-  refresh failures, concurrent refresh coalescing, 401 retry/reauth, link/unlink, conflicts,
-  callback redirects, login token persistence and exchange);
+  `github-api.client.spec.ts`, `github-oauth.service.spec.ts` and
+  `github-token-lifecycle.spec.ts` cover the GitHub OAuth building blocks (signed
+  state/exchange separation, AES-256-GCM token encryption, mocked GitHub HTTP calls,
+  refresh-token rotation, `bad_refresh_token` invalidation, transient refresh failures,
+  concurrent refresh coalescing, 401 retry/reauth, 60 s boundary, newer-token reuse,
+  missing link/tokens, log redaction, link/unlink, conflicts, callback redirects, login
+  token persistence and exchange);
   `register.dto.spec.ts` and `update-developer.dto.spec.ts` cover the
   validation rules (empty and whitespace-only names/usernames, null profile name, bio 500
   boundary, URL validation and null clearing, `status` enum and null rejection); `roles.guard.spec.ts` and `jwt.strategy.spec.ts` cover the auth building
