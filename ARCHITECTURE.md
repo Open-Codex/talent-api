@@ -251,11 +251,12 @@ and runs the seed against the disposable test database.
 
 ## 9. Testing and CI
 
-- **Unit tests (`pnpm test`):** 19 suites, 155 passing tests and 1 `it.todo`, database-free.
+- **Unit tests (`pnpm test`):** 20 suites, 164 passing tests and 1 `it.todo`, database-free.
   `auth.service.spec.ts` covers register/login with hand-rolled Prisma and JWT mocks and
   real bcrypt; `github-oauth-state.service.spec.ts`, `token-cipher.spec.ts`,
-  `github-api.client.spec.ts`, `github-oauth.service.spec.ts` and
-  `github-token-lifecycle.spec.ts` cover the GitHub OAuth building blocks (signed
+  `github-api.client.spec.ts`, `github-oauth.service.spec.ts`,
+  `github-link-race.spec.ts` and `github-token-lifecycle.spec.ts` cover the GitHub OAuth
+  building blocks (signed
   state/exchange separation, AES-256-GCM token encryption, mocked GitHub HTTP calls,
   refresh-token rotation, `bad_refresh_token` invalidation, transient refresh failures,
   concurrent refresh coalescing, 401 retry/reauth, 60 s boundary, newer-token reuse,
@@ -284,7 +285,7 @@ and runs the seed against the disposable test database.
   bounds, the `remoteOk` and `search` query parameters, the `status` enum on the profile update payload, empty-array clearing on `POST /skill/me`, project `:id` 400 responses, the admin featured/skill contracts and their 400/401/403/404/409 responses, and the stable error shape with its `code`
   enum on every documented error response).
 - **The remaining todo is debt:** mixed-case skill duplicates (issue #59).
-- **E2E (`pnpm test:e2e`):** 7 suites / 83 tests; boots the real `AppModule` through
+- **E2E (`pnpm test:e2e`):** 8 suites / 89 tests; boots the real `AppModule` through
   `configureApp` and covers register (201) and login (200), GitHub OAuth with a mocked
   provider (`test/github-oauth.e2e-spec.ts`: no-scope authorize URL, link/unlink with the
   browser state cookie, immutable `githubId`, encrypted tokens at rest, tokens hidden
@@ -293,7 +294,9 @@ and runs the seed against the disposable test database.
   401 refresh/retry, replay rejection for the login nonce and the exchange code, unlinked
   account rejection without creating a developer, denied authorization, invalid state,
   conflicts, a real PostgreSQL concurrent-link race where only one account wins, and
-  provider failures), `GET /developer` (including
+  provider failures), the link-race regression suite (`test/github-link-race.e2e-spec.ts`:
+  same-developer race, link/login/unlink parity, two-developer same-account race, real
+  unique-constraint collision, replayed callback and missing developer), `GET /developer` (including
   `remoteOk=true`/`false` filtering and 400 for invalid values), developer search
   (`test/developer-search.e2e-spec.ts`: case-insensitive fragments over name, username and
   role, AND with existing filters, pagination over matches, empty/whitespace terms, zero
