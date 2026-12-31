@@ -5,11 +5,13 @@ import {
 	NotFoundException,
 	UnauthorizedException,
 } from '@nestjs/common';
-import { encryptToken } from 'src/common/crypto/token-cipher';
+import { decryptToken, encryptToken } from 'src/common/crypto/token-cipher';
 import { PrismaService } from 'src/prisma/prisma.service';
 import { AuthService } from '../auth.service';
 import {
 	GithubApiClient,
+	GithubTokenRefreshError,
+	GithubUnauthorizedError,
 	type GithubTokenPayload,
 	type GithubUserProfile,
 } from './github-api.client';
@@ -36,7 +38,27 @@ export interface GithubCallbackResult {
 	clearStateCookie: boolean;
 }
 
+export class GithubReauthorizationRequiredError extends Error {
+	constructor() {
+		super('GitHub reauthorization is required');
+		this.name = 'GithubReauthorizationRequiredError';
+	}
+}
+
+interface StoredGithubTokens {
+	githubId: string | null;
+	githubAccessToken: string | null;
+	githubRefreshToken: string | null;
+	githubTokenExpiresAt: Date | null;
+}
+
+interface ResolvedGithubToken {
+	accessToken: string;
+	encryptedAccessToken: string;
+}
+
 const GITHUB_AUTHORIZE_URL = 'https://github.com/login/oauth/authorize';
+const GITHUB_TOKEN_REFRESH_MARGIN_MS = 60_000;
 
 function buildAuthorizeUrl(config: GithubOAuthConfig, state: string): string {
 	const params = new URLSearchParams({
@@ -60,6 +82,10 @@ function isUniqueConstraintError(error: unknown): boolean {
 @Injectable()
 export class GithubOAuthService {
 	private readonly logger = new Logger(GithubOAuthService.name);
+	private readonly refreshInFlight = new Map<
+		string,
+		Promise<ResolvedGithubToken>
+	>();
 
 	constructor(
 		private readonly prisma: PrismaService,
@@ -140,14 +166,7 @@ export class GithubOAuthService {
 		const data = {
 			githubId,
 			githubUsername: githubUser.login,
-			githubAccessToken: encryptToken(token.accessToken),
-			githubRefreshToken: token.refreshToken
-				? encryptToken(token.refreshToken)
-				: null,
-			githubTokenExpiresAt:
-				token.expiresInSeconds !== undefined
-					? new Date(now + token.expiresInSeconds * 1000)
-					: null,
+			...this.buildTokenUpdate(token, now),
 			githubLinkedAt: new Date(now),
 		};
 
@@ -219,6 +238,76 @@ export class GithubOAuthService {
 	}
 
 	/**
+	 * Returns a decrypted GitHub access token ready to use, refreshing it
+	 * when the stored expiry is within the refresh margin.
+	 */
+	async getValidAccessToken(developerId: string): Promise<string> {
+		const resolved = await this.resolveStoredAccessToken(developerId);
+		return resolved.accessToken;
+	}
+
+	/**
+	 * Runs a GitHub API request with the developer's stored token. A 401
+	 * triggers one forced refresh (or uses a newer stored token) and one
+	 * retry; a persistent 401 clears only the token fields and requires the
+	 * developer to sign in with GitHub again. Callers must throw
+	 * `GithubUnauthorizedError` when GitHub responds 401.
+	 */
+	async withGithubAccessToken<T>(
+		developerId: string,
+		request: (accessToken: string) => Promise<T>,
+	): Promise<T> {
+		const first = await this.resolveStoredAccessToken(developerId);
+
+		try {
+			return await request(first.accessToken);
+		} catch (error) {
+			if (!(error instanceof GithubUnauthorizedError)) {
+				throw error;
+			}
+		}
+
+		const latest = await this.loadStoredTokens(developerId);
+
+		if (!latest || !latest.githubId) {
+			throw new GithubReauthorizationRequiredError();
+		}
+
+		let retry: ResolvedGithubToken;
+
+		if (
+			latest.githubAccessToken &&
+			latest.githubAccessToken !== first.encryptedAccessToken &&
+			!this.needsRefresh(latest.githubTokenExpiresAt)
+		) {
+			retry = {
+				accessToken: decryptToken(latest.githubAccessToken),
+				encryptedAccessToken: latest.githubAccessToken,
+			};
+		} else if (latest.githubRefreshToken) {
+			retry = await this.refreshAccessToken(developerId, latest);
+		} else {
+			await this.clearStoredTokens(developerId, {
+				accessToken: latest.githubAccessToken ?? first.encryptedAccessToken,
+			});
+			throw new GithubReauthorizationRequiredError();
+		}
+
+		try {
+			return await request(retry.accessToken);
+		} catch (error) {
+			if (error instanceof GithubUnauthorizedError) {
+				await this.clearStoredTokens(developerId, {
+					accessToken: retry.encryptedAccessToken,
+				});
+				throw new GithubReauthorizationRequiredError();
+			}
+
+			throw error;
+		}
+	}
+
+	/**
 	 * Persists a consumed nonce so a signed state or exchange code can only be
 	 * used once. Expired rows are pruned on each consume.
 	 */
@@ -243,6 +332,208 @@ export class GithubOAuthService {
 
 			throw error;
 		}
+	}
+
+	private buildTokenUpdate(
+		token: GithubTokenPayload,
+		now = Date.now(),
+	): {
+		githubAccessToken: string;
+		githubRefreshToken: string | null;
+		githubTokenExpiresAt: Date | null;
+	} {
+		return {
+			githubAccessToken: encryptToken(token.accessToken),
+			githubRefreshToken: token.refreshToken
+				? encryptToken(token.refreshToken)
+				: null,
+			githubTokenExpiresAt:
+				token.expiresInSeconds !== undefined
+					? new Date(now + token.expiresInSeconds * 1000)
+					: null,
+		};
+	}
+
+	private loadStoredTokens(
+		developerId: string,
+	): Promise<StoredGithubTokens | null> {
+		return this.prisma.developer.findUnique({
+			where: { id: developerId },
+			select: {
+				githubId: true,
+				githubAccessToken: true,
+				githubRefreshToken: true,
+				githubTokenExpiresAt: true,
+			},
+		});
+	}
+
+	private needsRefresh(expiresAt: Date | null): boolean {
+		return (
+			expiresAt !== null &&
+			expiresAt.getTime() <= Date.now() + GITHUB_TOKEN_REFRESH_MARGIN_MS
+		);
+	}
+
+	private async resolveStoredAccessToken(
+		developerId: string,
+	): Promise<ResolvedGithubToken> {
+		const stored = await this.loadStoredTokens(developerId);
+
+		if (!stored || !stored.githubId || !stored.githubAccessToken) {
+			throw new GithubReauthorizationRequiredError();
+		}
+
+		if (this.needsRefresh(stored.githubTokenExpiresAt)) {
+			if (stored.githubRefreshToken) {
+				return this.refreshAccessToken(developerId, stored);
+			}
+
+			if (
+				stored.githubTokenExpiresAt &&
+				stored.githubTokenExpiresAt.getTime() > Date.now()
+			) {
+				return {
+					accessToken: decryptToken(stored.githubAccessToken),
+					encryptedAccessToken: stored.githubAccessToken,
+				};
+			}
+
+			await this.clearStoredTokens(developerId, {
+				accessToken: stored.githubAccessToken,
+			});
+			throw new GithubReauthorizationRequiredError();
+		}
+
+		return {
+			accessToken: decryptToken(stored.githubAccessToken),
+			encryptedAccessToken: stored.githubAccessToken,
+		};
+	}
+
+	private refreshAccessToken(
+		developerId: string,
+		stored: StoredGithubTokens,
+	): Promise<ResolvedGithubToken> {
+		const inFlight = this.refreshInFlight.get(developerId);
+
+		if (inFlight) {
+			return inFlight;
+		}
+
+		const promise = this.performRefresh(developerId, stored).finally(() => {
+			this.refreshInFlight.delete(developerId);
+		});
+		this.refreshInFlight.set(developerId, promise);
+		return promise;
+	}
+
+	private async performRefresh(
+		developerId: string,
+		stored: StoredGithubTokens,
+	): Promise<ResolvedGithubToken> {
+		const refreshTokenCipher = stored.githubRefreshToken;
+
+		if (!stored.githubId || !refreshTokenCipher) {
+			throw new GithubReauthorizationRequiredError();
+		}
+
+		const refreshToken = decryptToken(refreshTokenCipher);
+		let refreshed: GithubTokenPayload;
+
+		try {
+			refreshed = await this.githubApiClient.refreshAccessToken(refreshToken);
+		} catch (error) {
+			if (
+				error instanceof GithubTokenRefreshError &&
+				error.githubError === 'bad_refresh_token'
+			) {
+				const latest = await this.loadStoredTokens(developerId);
+
+				if (
+					latest?.githubId &&
+					latest.githubRefreshToken &&
+					latest.githubRefreshToken !== refreshTokenCipher &&
+					latest.githubAccessToken &&
+					!this.needsRefresh(latest.githubTokenExpiresAt)
+				) {
+					return {
+						accessToken: decryptToken(latest.githubAccessToken),
+						encryptedAccessToken: latest.githubAccessToken,
+					};
+				}
+
+				await this.clearStoredTokens(developerId, {
+					refreshToken: refreshTokenCipher,
+				});
+				throw new GithubReauthorizationRequiredError();
+			}
+
+			throw error;
+		}
+
+		const update = this.buildTokenUpdate(refreshed);
+		const result = await this.prisma.developer.updateMany({
+			where: { id: developerId, githubRefreshToken: refreshTokenCipher },
+			data: update,
+		});
+
+		if (result.count === 0) {
+			const latest = await this.loadStoredTokens(developerId);
+
+			if (
+				latest?.githubId &&
+				latest.githubAccessToken &&
+				!this.needsRefresh(latest.githubTokenExpiresAt)
+			) {
+				return {
+					accessToken: decryptToken(latest.githubAccessToken),
+					encryptedAccessToken: latest.githubAccessToken,
+				};
+			}
+
+			throw new GithubReauthorizationRequiredError();
+		}
+
+		return {
+			accessToken: refreshed.accessToken,
+			encryptedAccessToken: update.githubAccessToken,
+		};
+	}
+
+	private async clearStoredTokens(
+		developerId: string,
+		expected: { accessToken?: string; refreshToken?: string },
+	): Promise<void> {
+		const where: {
+			id: string;
+			githubAccessToken?: string;
+			githubRefreshToken?: string;
+		} = { id: developerId };
+
+		if (expected.accessToken !== undefined) {
+			where.githubAccessToken = expected.accessToken;
+		}
+
+		if (expected.refreshToken !== undefined) {
+			where.githubRefreshToken = expected.refreshToken;
+		}
+
+		if (
+			where.githubAccessToken === undefined &&
+			where.githubRefreshToken === undefined
+		) {
+			return;
+		}
+
+		await this.prisma.developer.updateMany({
+			where,
+			data: {
+				githubAccessToken: null,
+				githubRefreshToken: null,
+				githubTokenExpiresAt: null,
+			},
+		});
 	}
 
 	private async handleLoginCallback(
@@ -286,19 +577,20 @@ export class GithubOAuthService {
 			const githubUser = await this.githubApiClient.getUser(token.accessToken);
 			const developer = await this.prisma.developer.findUnique({
 				where: { githubId: String(githubUser.id) },
-				select: { id: true, githubUsername: true },
+				select: { id: true },
 			});
 
 			if (!developer) {
 				return loginError('not_linked');
 			}
 
-			if (developer.githubUsername !== githubUser.login) {
-				await this.prisma.developer.updateMany({
-					where: { id: developer.id },
-					data: { githubUsername: githubUser.login },
-				});
-			}
+			await this.prisma.developer.update({
+				where: { id: developer.id },
+				data: {
+					githubUsername: githubUser.login,
+					...this.buildTokenUpdate(token),
+				},
+			});
 
 			const exchangeCode = this.stateService.createExchangeCode(developer.id);
 

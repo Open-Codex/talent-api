@@ -1,4 +1,8 @@
-import { GithubApiClient } from './github-api.client';
+import {
+	GithubApiClient,
+	GithubTokenRefreshError,
+	GithubUnauthorizedError,
+} from './github-api.client';
 
 const originalEnv = { ...process.env };
 
@@ -113,6 +117,71 @@ describe('GithubApiClient', () => {
 		});
 	});
 
+	it('refreshes an access token with the stored refresh token', async () => {
+		fetchMock.mockResolvedValue(
+			jsonResponse({
+				access_token: 'gho_new_access',
+				token_type: 'bearer',
+				scope: '',
+				expires_in: 28800,
+				refresh_token: 'ghr_new_refresh',
+				refresh_token_expires_in: 15897600,
+			}),
+		);
+
+		const result = await client.refreshAccessToken('ghr_old_refresh');
+
+		expect(result).toEqual({
+			accessToken: 'gho_new_access',
+			refreshToken: 'ghr_new_refresh',
+			expiresInSeconds: 28800,
+			refreshTokenExpiresInSeconds: 15897600,
+			scope: '',
+			tokenType: 'bearer',
+		});
+		const [url, init] = fetchMock.mock.calls[0] as [string, RequestInit];
+		expect(url).toBe('https://github.com/login/oauth/access_token');
+		expect(init.method).toBe('POST');
+		expect(init.headers).toMatchObject({
+			Accept: 'application/json',
+			'Content-Type': 'application/json',
+		});
+		expect(JSON.parse(init.body as string)).toEqual({
+			client_id: 'client-id',
+			client_secret: 'client-secret',
+			grant_type: 'refresh_token',
+			refresh_token: 'ghr_old_refresh',
+		});
+	});
+
+	it('throws a typed refresh error carrying the GitHub error code', async () => {
+		fetchMock.mockResolvedValue(jsonResponse({ error: 'bad_refresh_token' }));
+
+		const error = await client
+			.refreshAccessToken('ghr_old_refresh')
+			.catch((caught: unknown) => caught);
+
+		expect(error).toBeInstanceOf(GithubTokenRefreshError);
+		expect(error).toMatchObject({
+			message: 'GitHub token refresh failed',
+			githubError: 'bad_refresh_token',
+		});
+	});
+
+	it('throws a refresh error without a GitHub code on HTTP failures', async () => {
+		fetchMock.mockResolvedValue(jsonResponse({}, 500));
+
+		const error = await client
+			.refreshAccessToken('ghr_old_refresh')
+			.catch((caught: unknown) => caught);
+
+		expect(error).toBeInstanceOf(GithubTokenRefreshError);
+		expect(error).toMatchObject({
+			message: 'GitHub token refresh failed',
+			githubError: undefined,
+		});
+	});
+
 	it('throws when the GitHub user request fails or is malformed', async () => {
 		fetchMock.mockResolvedValueOnce(jsonResponse({}, 401));
 		await expect(client.getUser('token')).rejects.toThrow(
@@ -123,5 +192,18 @@ describe('GithubApiClient', () => {
 		await expect(client.getUser('token')).rejects.toThrow(
 			'GitHub user request failed',
 		);
+	});
+
+	it('throws a typed unauthorized error when the GitHub user request returns 401', async () => {
+		fetchMock.mockResolvedValueOnce(jsonResponse({}, 401));
+
+		const error = await client
+			.getUser('token')
+			.catch((caught: unknown) => caught);
+
+		expect(error).toBeInstanceOf(GithubUnauthorizedError);
+		expect(error).toMatchObject({
+			message: 'GitHub user request failed',
+		});
 	});
 });
