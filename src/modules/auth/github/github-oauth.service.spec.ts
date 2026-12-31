@@ -52,6 +52,7 @@ interface DeveloperUpdateArgs {
 interface DeveloperUpdateManyArgs {
 	where: {
 		id: string;
+		OR?: Array<{ githubId: string | null }>;
 		githubAccessToken?: string | null;
 		githubRefreshToken?: string | null;
 	};
@@ -199,18 +200,23 @@ describe('GithubOAuthService', () => {
 	});
 
 	describe('linkAccount', () => {
-		it('stores the immutable GitHub id and encrypted tokens', async () => {
+		it('stores the immutable GitHub id and encrypted tokens with a conditional write', async () => {
 			const now = 1_800_000_000_000;
 			jest.spyOn(Date, 'now').mockReturnValue(now);
 			prismaMock.developer.findUnique
 				.mockResolvedValueOnce(null)
 				.mockResolvedValueOnce({ id: 'user-1', githubId: null });
-			prismaMock.developer.update.mockResolvedValue({});
+			prismaMock.developer.updateMany.mockResolvedValue({ count: 1 });
 
 			await service.linkAccount('user-1', githubUser, tokenPayload);
 
-			const updateArgs = prismaMock.developer.update.mock.calls[0][0];
-			expect(updateArgs.where).toEqual({ id: 'user-1' });
+			expect(prismaMock.developer.updateMany).toHaveBeenCalledTimes(1);
+			expect(prismaMock.developer.update).not.toHaveBeenCalled();
+			const updateArgs = prismaMock.developer.updateMany.mock.calls[0][0];
+			expect(updateArgs.where).toEqual({
+				id: 'user-1',
+				OR: [{ githubId: null }, { githubId: '12345' }],
+			});
 			expect(updateArgs.data).toMatchObject({
 				githubId: '12345',
 				githubUsername: 'octocat',
@@ -233,7 +239,7 @@ describe('GithubOAuthService', () => {
 			await expect(
 				service.linkAccount('user-1', githubUser, tokenPayload),
 			).rejects.toThrow(ConflictException);
-			expect(prismaMock.developer.update).not.toHaveBeenCalled();
+			expect(prismaMock.developer.updateMany).not.toHaveBeenCalled();
 		});
 
 		it('rejects linking a second GitHub account to the same developer', async () => {
@@ -244,19 +250,19 @@ describe('GithubOAuthService', () => {
 			await expect(
 				service.linkAccount('user-1', githubUser, tokenPayload),
 			).rejects.toThrow(ConflictException);
-			expect(prismaMock.developer.update).not.toHaveBeenCalled();
+			expect(prismaMock.developer.updateMany).not.toHaveBeenCalled();
 		});
 
 		it('is idempotent when relinking the same GitHub account', async () => {
 			prismaMock.developer.findUnique
 				.mockResolvedValueOnce({ id: 'user-1' })
 				.mockResolvedValueOnce({ id: 'user-1', githubId: '12345' });
-			prismaMock.developer.update.mockResolvedValue({});
+			prismaMock.developer.updateMany.mockResolvedValue({ count: 1 });
 
 			await expect(
 				service.linkAccount('user-1', githubUser, tokenPayload),
 			).resolves.toBeUndefined();
-			expect(prismaMock.developer.update).toHaveBeenCalledTimes(1);
+			expect(prismaMock.developer.updateMany).toHaveBeenCalledTimes(1);
 		});
 
 		it('throws when the authenticated developer no longer exists', async () => {
@@ -267,6 +273,51 @@ describe('GithubOAuthService', () => {
 			await expect(
 				service.linkAccount('user-1', githubUser, tokenPayload),
 			).rejects.toThrow(NotFoundException);
+			expect(prismaMock.developer.updateMany).not.toHaveBeenCalled();
+		});
+
+		it('rejects with an already_linked conflict when another account wins the race', async () => {
+			prismaMock.developer.findUnique
+				.mockResolvedValueOnce(null)
+				.mockResolvedValueOnce({ id: 'user-1', githubId: null })
+				.mockResolvedValueOnce({ id: 'user-1', githubId: '67890' });
+			prismaMock.developer.updateMany.mockResolvedValue({ count: 0 });
+
+			await expect(
+				service.linkAccount('user-1', githubUser, tokenPayload),
+			).rejects.toThrow(
+				new ConflictException(
+					'A different GitHub account is already linked to this developer',
+				),
+			);
+			expect(prismaMock.developer.updateMany).toHaveBeenCalledTimes(1);
+		});
+
+		it('throws NotFound when the developer disappears before the conditional write', async () => {
+			prismaMock.developer.findUnique
+				.mockResolvedValueOnce(null)
+				.mockResolvedValueOnce({ id: 'user-1', githubId: null })
+				.mockResolvedValueOnce(null);
+			prismaMock.developer.updateMany.mockResolvedValue({ count: 0 });
+
+			await expect(
+				service.linkAccount('user-1', githubUser, tokenPayload),
+			).rejects.toThrow(NotFoundException);
+		});
+
+		it('maps a concurrent unique constraint violation to github_taken', async () => {
+			prismaMock.developer.findUnique
+				.mockResolvedValueOnce(null)
+				.mockResolvedValueOnce({ id: 'user-1', githubId: null });
+			prismaMock.developer.updateMany.mockRejectedValue({ code: 'P2002' });
+
+			await expect(
+				service.linkAccount('user-1', githubUser, tokenPayload),
+			).rejects.toThrow(
+				new ConflictException(
+					'GitHub account is already linked to another developer',
+				),
+			);
 		});
 	});
 
@@ -819,7 +870,7 @@ describe('GithubOAuthService', () => {
 			prismaMock.developer.findUnique
 				.mockResolvedValueOnce(null)
 				.mockResolvedValueOnce({ id: 'user-1', githubId: null });
-			prismaMock.developer.update.mockResolvedValue({});
+			prismaMock.developer.updateMany.mockResolvedValue({ count: 1 });
 
 			const result = await service.handleCallback({
 				code: 'code-123',
@@ -831,7 +882,8 @@ describe('GithubOAuthService', () => {
 				redirectUrl: `${FRONTEND_URL}/dashboard?github=linked`,
 				clearStateCookie: true,
 			});
-			expect(prismaMock.developer.update).toHaveBeenCalledTimes(1);
+			expect(prismaMock.developer.updateMany).toHaveBeenCalledTimes(1);
+			expect(prismaMock.developer.update).not.toHaveBeenCalled();
 		});
 
 		it('rejects a link callback without the matching browser cookie nonce', async () => {

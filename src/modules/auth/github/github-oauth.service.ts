@@ -170,9 +170,16 @@ export class GithubOAuthService {
 			githubLinkedAt: new Date(now),
 		};
 
+		let updated: { count: number };
+
 		try {
-			await this.prisma.developer.update({
-				where: { id: userId },
+			// Conditional write closes the check-then-act race: only an unlinked
+			// developer or the same GitHub account can be updated.
+			updated = await this.prisma.developer.updateMany({
+				where: {
+					id: userId,
+					OR: [{ githubId: null }, { githubId }],
+				},
 				data,
 			});
 		} catch (error) {
@@ -183,6 +190,21 @@ export class GithubOAuthService {
 			}
 
 			throw error;
+		}
+
+		if (updated.count === 0) {
+			const latest = await this.prisma.developer.findUnique({
+				where: { id: userId },
+				select: { id: true },
+			});
+
+			if (!latest) {
+				throw new NotFoundException('Developer not found');
+			}
+
+			throw new ConflictException(
+				'A different GitHub account is already linked to this developer',
+			);
 		}
 	}
 

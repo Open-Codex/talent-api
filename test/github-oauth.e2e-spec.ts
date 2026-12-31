@@ -51,6 +51,36 @@ function extractCookie(
 	return match.split(';')[0].slice(name.length + 1);
 }
 
+async function waitForBlockedLinkUpdates(
+	prisma: PrismaService,
+	expected: number,
+): Promise<void> {
+	const deadline = Date.now() + 10_000;
+
+	while (Date.now() < deadline) {
+		const rows = await prisma.$queryRaw<Array<{ waiting: number }>>`
+			SELECT count(*)::int AS waiting
+			FROM pg_stat_activity
+			WHERE datname = current_database()
+				AND state = 'active'
+				AND wait_event_type = 'Lock'
+				AND query ILIKE 'UPDATE%'
+				AND query ILIKE '%"Developer"%'
+				AND query ILIKE '%"githubId"%'
+		`;
+
+		if ((rows[0]?.waiting ?? 0) >= expected) {
+			return;
+		}
+
+		await new Promise<void>((resolve) => {
+			setTimeout(resolve, 25);
+		});
+	}
+
+	throw new Error('Timed out waiting for concurrent link updates');
+}
+
 describe('GitHub OAuth e2e (mocked GitHub provider)', () => {
 	let app: NestExpressApplication;
 	let prisma: PrismaService;
@@ -680,6 +710,180 @@ describe('GitHub OAuth e2e (mocked GitHub provider)', () => {
 			`${FRONTEND_URL}/dashboard?github=error&reason=already_linked`,
 		);
 	});
+
+	it('keeps only one link when two callbacks race with different GitHub accounts', async () => {
+		const { username } = await registerUser();
+		const user = await prisma.developer.findUnique({
+			where: { username },
+			select: { id: true },
+		});
+
+		if (!user) {
+			throw new Error('Expected registered developer');
+		}
+
+		const service = app.get(GithubOAuthService);
+		const firstFlow = service.buildLinkRedirect(user.id);
+		const secondFlow = service.buildLinkRedirect(user.id);
+		const firstState =
+			new URL(firstFlow.authorizeUrl).searchParams.get('state') ?? '';
+		const secondState =
+			new URL(secondFlow.authorizeUrl).searchParams.get('state') ?? '';
+		const identityA = nextGithubIdentity();
+		const identityB = nextGithubIdentity();
+		const entries = [
+			{
+				code: 'link-race-a',
+				state: firstState,
+				nonce: firstFlow.nonce,
+				identity: identityA,
+				access: 'gho_link_race_a',
+				refresh: 'ghr_link_race_a',
+			},
+			{
+				code: 'link-race-b',
+				state: secondState,
+				nonce: secondFlow.nonce,
+				identity: identityB,
+				access: 'gho_link_race_b',
+				refresh: 'ghr_link_race_b',
+			},
+		];
+		const byCode = new Map(entries.map((entry) => [entry.code, entry]));
+		const byAccess = new Map(entries.map((entry) => [entry.access, entry]));
+
+		fetchSpy.mockImplementation(
+			(
+				input: string | URL | Request,
+				init?: RequestInit,
+			): Promise<Response> => {
+				const url =
+					typeof input === 'string'
+						? input
+						: input instanceof URL
+							? input.toString()
+							: input.url;
+
+				if (url === 'https://github.com/login/oauth/access_token') {
+					const rawBody = typeof init?.body === 'string' ? init.body : '{}';
+					const body = JSON.parse(rawBody) as {
+						code?: string;
+					};
+					const entry = byCode.get(body.code ?? '');
+
+					if (!entry) {
+						return Promise.reject(
+							new Error(`Unexpected OAuth code: ${String(body.code)}`),
+						);
+					}
+
+					return Promise.resolve(
+						githubResponse({
+							access_token: entry.access,
+							token_type: 'bearer',
+							scope: '',
+							expires_in: 28800,
+							refresh_token: entry.refresh,
+						}),
+					);
+				}
+
+				if (url === 'https://api.github.com/user') {
+					const headers = (init?.headers ?? {}) as Record<string, string>;
+					const access = (headers.Authorization ?? '').replace(/^Bearer /, '');
+					const entry = byAccess.get(access);
+
+					if (!entry) {
+						return Promise.reject(new Error('Unexpected GitHub access token'));
+					}
+
+					return Promise.resolve(
+						githubResponse({
+							id: entry.identity.id,
+							login: entry.identity.login,
+							name: 'GitHub E2E Race',
+							email: null,
+							avatar_url: 'https://avatars.githubusercontent.com/u/1',
+						}),
+					);
+				}
+
+				return Promise.reject(new Error(`Unexpected fetch URL: ${url}`));
+			},
+		);
+
+		let releaseLock: () => void = () => undefined;
+		const lockReleased = new Promise<void>((resolve) => {
+			releaseLock = resolve;
+		});
+		let markLocked: () => void = () => undefined;
+		const lockHeld = new Promise<void>((resolve) => {
+			markLocked = resolve;
+		});
+		const lockTransaction = prisma.$transaction(
+			async (tx) => {
+				await tx.$queryRaw`SELECT id FROM "Developer" WHERE id = ${user.id} FOR UPDATE`;
+				markLocked();
+				await lockReleased;
+			},
+			{ timeout: 20_000, maxWait: 5_000 },
+		);
+
+		await lockHeld;
+		const pending = Promise.all(
+			entries.map((entry) =>
+				service.handleCallback({
+					code: entry.code,
+					state: entry.state,
+					cookieNonce: entry.nonce,
+				}),
+			),
+		);
+
+		try {
+			await waitForBlockedLinkUpdates(prisma, 2);
+		} finally {
+			releaseLock();
+			await lockTransaction;
+		}
+
+		const results = await pending;
+		const linked = results.filter(
+			(result) =>
+				result.redirectUrl === `${FRONTEND_URL}/dashboard?github=linked`,
+		);
+		const conflicts = results.filter(
+			(result) =>
+				result.redirectUrl ===
+				`${FRONTEND_URL}/dashboard?github=error&reason=already_linked`,
+		);
+
+		expect(linked).toHaveLength(1);
+		expect(conflicts).toHaveLength(1);
+
+		const stored = await prisma.developer.findUnique({
+			where: { id: user.id },
+			select: {
+				githubId: true,
+				githubUsername: true,
+				githubAccessToken: true,
+				githubRefreshToken: true,
+			},
+		});
+		const winner = entries.find(
+			(entry) => String(entry.identity.id) === stored?.githubId,
+		);
+
+		if (!winner || !stored) {
+			throw new Error('Expected exactly one linked GitHub identity');
+		}
+
+		expect(stored.githubUsername).toBe(winner.identity.login);
+		expect(decryptToken(String(stored.githubAccessToken))).toBe(winner.access);
+		expect(decryptToken(String(stored.githubRefreshToken))).toBe(
+			winner.refresh,
+		);
+	}, 30_000);
 
 	it('unlinks the account, clears stored fields and disables GitHub login', async () => {
 		const { token } = await registerUser();
