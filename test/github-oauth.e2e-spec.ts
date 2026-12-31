@@ -4,6 +4,11 @@ import request from 'supertest';
 import { AppModule } from 'src/app.module';
 import { configureApp } from 'src/app.setup';
 import { decryptToken } from 'src/common/crypto/token-cipher';
+import { GithubUnauthorizedError } from 'src/modules/auth/github/github-api.client';
+import {
+	GithubOAuthService,
+	GithubReauthorizationRequiredError,
+} from 'src/modules/auth/github/github-oauth.service';
 import { PrismaService } from 'src/prisma/prisma.service';
 
 const FRONTEND_URL = 'http://localhost:3000';
@@ -363,6 +368,212 @@ describe('GitHub OAuth e2e (mocked GitHub provider)', () => {
 
 		expect(me.username).toBe(username);
 		expect(me.githubLinked).toBe(true);
+	});
+
+	it('persists refreshed encrypted tokens when a linked account signs in again', async () => {
+		const { token } = await registerUser();
+		const identity = nextGithubIdentity();
+		tokenBody = {
+			access_token: 'gho_link_access',
+			token_type: 'bearer',
+			scope: '',
+			expires_in: 28800,
+			refresh_token: 'ghr_link_refresh',
+		};
+		await linkIdentity(token, identity);
+
+		const meResponse = await request(app.getHttpServer())
+			.get('/api/v1/developer/me')
+			.set('Authorization', `Bearer ${token}`)
+			.expect(200);
+		const developerId = (meResponse.body as OwnProfileResponse).id;
+
+		tokenBody = {
+			access_token: 'gho_login_access',
+			token_type: 'bearer',
+			scope: '',
+			expires_in: 28800,
+			refresh_token: 'ghr_login_refresh',
+		};
+		const login = await startLogin();
+		const callbackResponse = await callback(
+			{ code: 'login-code', state: login.state },
+			login.cookie,
+		).expect(302);
+
+		expect(
+			callbackResponse.headers.location.startsWith(
+				`${FRONTEND_URL}/auth/github/callback#code=`,
+			),
+		).toBe(true);
+
+		const stored = await prisma.developer.findUnique({
+			where: { id: developerId },
+			select: {
+				githubAccessToken: true,
+				githubRefreshToken: true,
+				githubTokenExpiresAt: true,
+			},
+		});
+
+		expect(decryptToken(String(stored?.githubAccessToken))).toBe(
+			'gho_login_access',
+		);
+		expect(decryptToken(String(stored?.githubRefreshToken))).toBe(
+			'ghr_login_refresh',
+		);
+		expect(stored?.githubTokenExpiresAt).toBeInstanceOf(Date);
+		expect((stored?.githubTokenExpiresAt as Date).getTime()).toBeGreaterThan(
+			Date.now(),
+		);
+	});
+
+	it('refreshes expiring stored tokens and clears them when refresh is revoked', async () => {
+		const { token } = await registerUser();
+		const identity = nextGithubIdentity();
+		tokenBody = {
+			access_token: 'gho_initial_access',
+			token_type: 'bearer',
+			scope: '',
+			expires_in: 28800,
+			refresh_token: 'ghr_initial_refresh',
+		};
+		await linkIdentity(token, identity);
+
+		const meResponse = await request(app.getHttpServer())
+			.get('/api/v1/developer/me')
+			.set('Authorization', `Bearer ${token}`)
+			.expect(200);
+		const developerId = (meResponse.body as OwnProfileResponse).id;
+
+		await prisma.developer.update({
+			where: { id: developerId },
+			data: { githubTokenExpiresAt: new Date(Date.now() - 60_000) },
+		});
+		tokenBody = {
+			access_token: 'gho_refreshed_access',
+			token_type: 'bearer',
+			scope: '',
+			expires_in: 28800,
+			refresh_token: 'ghr_refreshed_refresh',
+		};
+		fetchSpy.mockClear();
+
+		const service = app.get(GithubOAuthService);
+		await expect(service.getValidAccessToken(developerId)).resolves.toBe(
+			'gho_refreshed_access',
+		);
+
+		const calls = fetchSpy.mock.calls as unknown as Array<
+			[string, RequestInit | undefined]
+		>;
+		expect(calls.map(([url]) => url)).toEqual([
+			'https://github.com/login/oauth/access_token',
+		]);
+		const refreshBody = calls[0][1]?.body;
+		expect(typeof refreshBody).toBe('string');
+		expect(JSON.parse(refreshBody as string)).toEqual({
+			client_id: 'test-github-client-id',
+			client_secret: 'test-github-client-secret',
+			grant_type: 'refresh_token',
+			refresh_token: 'ghr_initial_refresh',
+		});
+
+		const refreshed = await prisma.developer.findUnique({
+			where: { id: developerId },
+			select: {
+				githubAccessToken: true,
+				githubRefreshToken: true,
+				githubTokenExpiresAt: true,
+			},
+		});
+		expect(decryptToken(String(refreshed?.githubAccessToken))).toBe(
+			'gho_refreshed_access',
+		);
+		expect(decryptToken(String(refreshed?.githubRefreshToken))).toBe(
+			'ghr_refreshed_refresh',
+		);
+		expect((refreshed?.githubTokenExpiresAt as Date).getTime()).toBeGreaterThan(
+			Date.now(),
+		);
+
+		await prisma.developer.update({
+			where: { id: developerId },
+			data: { githubTokenExpiresAt: new Date(Date.now() - 60_000) },
+		});
+		tokenBody = { error: 'bad_refresh_token' };
+
+		await expect(
+			service.getValidAccessToken(developerId),
+		).rejects.toBeInstanceOf(GithubReauthorizationRequiredError);
+
+		const revoked = await prisma.developer.findUnique({
+			where: { id: developerId },
+			select: {
+				githubId: true,
+				githubUsername: true,
+				githubAccessToken: true,
+				githubRefreshToken: true,
+				githubTokenExpiresAt: true,
+			},
+		});
+		expect(revoked).toEqual({
+			githubId: String(identity.id),
+			githubUsername: identity.login,
+			githubAccessToken: null,
+			githubRefreshToken: null,
+			githubTokenExpiresAt: null,
+		});
+	});
+
+	it('refreshes and retries once through withGithubAccessToken on a 401', async () => {
+		const { token } = await registerUser();
+		const identity = nextGithubIdentity();
+		tokenBody = {
+			access_token: 'gho_initial_access',
+			token_type: 'bearer',
+			scope: '',
+			expires_in: 28800,
+			refresh_token: 'ghr_initial_refresh',
+		};
+		await linkIdentity(token, identity);
+
+		const meResponse = await request(app.getHttpServer())
+			.get('/api/v1/developer/me')
+			.set('Authorization', `Bearer ${token}`)
+			.expect(200);
+		const developerId = (meResponse.body as OwnProfileResponse).id;
+
+		tokenBody = {
+			access_token: 'gho_refreshed_access',
+			token_type: 'bearer',
+			scope: '',
+			expires_in: 28800,
+			refresh_token: 'ghr_refreshed_refresh',
+		};
+		const service = app.get(GithubOAuthService);
+		const requestGithub = jest
+			.fn<Promise<string>, [string]>()
+			.mockRejectedValueOnce(
+				new GithubUnauthorizedError('GitHub request unauthorized'),
+			)
+			.mockResolvedValueOnce('ok');
+
+		await expect(
+			service.withGithubAccessToken(developerId, requestGithub),
+		).resolves.toBe('ok');
+		expect(requestGithub.mock.calls.map(([value]) => value)).toEqual([
+			'gho_initial_access',
+			'gho_refreshed_access',
+		]);
+
+		const stored = await prisma.developer.findUnique({
+			where: { id: developerId },
+			select: { githubAccessToken: true },
+		});
+		expect(decryptToken(String(stored?.githubAccessToken))).toBe(
+			'gho_refreshed_access',
+		);
 	});
 
 	it('rejects an unlinked GitHub account without creating a developer', async () => {

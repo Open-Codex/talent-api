@@ -6,15 +6,22 @@ import {
 } from '@nestjs/common';
 import { Test, TestingModule } from '@nestjs/testing';
 import type { UserRole } from '@prisma/client';
-import { decryptToken } from 'src/common/crypto/token-cipher';
+import { decryptToken, encryptToken } from 'src/common/crypto/token-cipher';
 import { PrismaService } from 'src/prisma/prisma.service';
 import { AuthService } from '../auth.service';
 import type {
 	GithubTokenPayload,
 	GithubUserProfile,
 } from './github-api.client';
-import { GithubApiClient } from './github-api.client';
-import { GithubOAuthService } from './github-oauth.service';
+import {
+	GithubApiClient,
+	GithubTokenRefreshError,
+	GithubUnauthorizedError,
+} from './github-api.client';
+import {
+	GithubOAuthService,
+	GithubReauthorizationRequiredError,
+} from './github-oauth.service';
 import { GithubOAuthStateService } from './github-oauth-state.service';
 
 const TEST_KEY_HEX =
@@ -27,6 +34,9 @@ interface DeveloperRecord {
 	systemRole?: UserRole;
 	githubId?: string | null;
 	githubUsername?: string | null;
+	githubAccessToken?: string | null;
+	githubRefreshToken?: string | null;
+	githubTokenExpiresAt?: Date | null;
 }
 
 interface DeveloperFindUniqueArgs {
@@ -40,7 +50,11 @@ interface DeveloperUpdateArgs {
 }
 
 interface DeveloperUpdateManyArgs {
-	where: { id: string };
+	where: {
+		id: string;
+		githubAccessToken?: string | null;
+		githubRefreshToken?: string | null;
+	};
 	data: Record<string, unknown>;
 }
 
@@ -101,6 +115,7 @@ describe('GithubOAuthService', () => {
 
 	const apiMock = {
 		exchangeCode: jest.fn<Promise<GithubTokenPayload>, [string]>(),
+		refreshAccessToken: jest.fn<Promise<GithubTokenPayload>, [string]>(),
 		getUser: jest.fn<Promise<GithubUserProfile>, [string]>(),
 	};
 
@@ -276,6 +291,366 @@ describe('GithubOAuthService', () => {
 		});
 	});
 
+	describe('stored token lifecycle', () => {
+		function recordWithTokens(
+			overrides: Partial<DeveloperRecord> = {},
+		): DeveloperRecord {
+			return {
+				id: 'user-1',
+				githubId: '12345',
+				githubAccessToken: encryptToken('gho_access'),
+				githubRefreshToken: encryptToken('ghr_refresh'),
+				githubTokenExpiresAt: new Date(Date.now() + 3_600_000),
+				...overrides,
+			};
+		}
+
+		it('returns the stored access token without refreshing when it is not expiring', async () => {
+			prismaMock.developer.findUnique.mockResolvedValue(recordWithTokens());
+
+			await expect(service.getValidAccessToken('user-1')).resolves.toBe(
+				'gho_access',
+			);
+			expect(apiMock.refreshAccessToken).not.toHaveBeenCalled();
+			expect(prismaMock.developer.updateMany).not.toHaveBeenCalled();
+		});
+
+		it('uses non-expiring tokens directly', async () => {
+			prismaMock.developer.findUnique.mockResolvedValue(
+				recordWithTokens({ githubTokenExpiresAt: null }),
+			);
+
+			await expect(service.getValidAccessToken('user-1')).resolves.toBe(
+				'gho_access',
+			);
+			expect(apiMock.refreshAccessToken).not.toHaveBeenCalled();
+		});
+
+		it('refreshes a token near expiry and persists the rotated encrypted pair', async () => {
+			const oldRefreshCipher = encryptToken('ghr_refresh');
+			prismaMock.developer.findUnique.mockResolvedValue(
+				recordWithTokens({
+					githubAccessToken: encryptToken('gho_old_access'),
+					githubRefreshToken: oldRefreshCipher,
+					githubTokenExpiresAt: new Date(Date.now() + 30_000),
+				}),
+			);
+			apiMock.refreshAccessToken.mockResolvedValue({
+				accessToken: 'gho_new_access',
+				refreshToken: 'ghr_new_refresh',
+				expiresInSeconds: 28800,
+			});
+			prismaMock.developer.updateMany.mockResolvedValue({ count: 1 });
+
+			await expect(service.getValidAccessToken('user-1')).resolves.toBe(
+				'gho_new_access',
+			);
+			expect(apiMock.refreshAccessToken).toHaveBeenCalledWith('ghr_refresh');
+
+			const update = prismaMock.developer.updateMany.mock.calls[0][0];
+			expect(update.where).toEqual({
+				id: 'user-1',
+				githubRefreshToken: oldRefreshCipher,
+			});
+			expect(update.data.githubAccessToken).not.toBe('gho_new_access');
+			expect(decryptToken(String(update.data.githubAccessToken))).toBe(
+				'gho_new_access',
+			);
+			expect(decryptToken(String(update.data.githubRefreshToken))).toBe(
+				'ghr_new_refresh',
+			);
+			expect(update.data.githubTokenExpiresAt).toBeInstanceOf(Date);
+			expect(
+				(update.data.githubTokenExpiresAt as Date).getTime(),
+			).toBeGreaterThan(Date.now());
+		});
+
+		it('clears stored tokens and requires reauthorization when refresh is rejected', async () => {
+			const oldRefreshCipher = encryptToken('ghr_old_refresh');
+			prismaMock.developer.findUnique.mockResolvedValue(
+				recordWithTokens({
+					githubAccessToken: encryptToken('gho_old_access'),
+					githubRefreshToken: oldRefreshCipher,
+					githubTokenExpiresAt: new Date(Date.now() - 1000),
+				}),
+			);
+			apiMock.refreshAccessToken.mockRejectedValue(
+				new GithubTokenRefreshError('bad_refresh_token'),
+			);
+			prismaMock.developer.updateMany.mockResolvedValue({ count: 1 });
+
+			await expect(
+				service.getValidAccessToken('user-1'),
+			).rejects.toBeInstanceOf(GithubReauthorizationRequiredError);
+			expect(prismaMock.developer.updateMany).toHaveBeenCalledWith({
+				where: {
+					id: 'user-1',
+					githubRefreshToken: oldRefreshCipher,
+				},
+				data: {
+					githubAccessToken: null,
+					githubRefreshToken: null,
+					githubTokenExpiresAt: null,
+				},
+			});
+		});
+
+		it('keeps stored tokens when refresh fails transiently', async () => {
+			prismaMock.developer.findUnique.mockResolvedValue(
+				recordWithTokens({
+					githubTokenExpiresAt: new Date(Date.now() - 1000),
+				}),
+			);
+			apiMock.refreshAccessToken.mockRejectedValue(
+				new GithubTokenRefreshError(),
+			);
+
+			await expect(
+				service.getValidAccessToken('user-1'),
+			).rejects.toBeInstanceOf(GithubTokenRefreshError);
+			expect(prismaMock.developer.updateMany).not.toHaveBeenCalled();
+		});
+
+		it('reuses a concurrently rotated token when bad_refresh_token races a rotation', async () => {
+			const oldRefreshCipher = encryptToken('ghr_old_refresh');
+			const rotated = recordWithTokens({
+				githubAccessToken: encryptToken('gho_rotated_access'),
+				githubRefreshToken: encryptToken('ghr_rotated_refresh'),
+				githubTokenExpiresAt: new Date(Date.now() + 3_600_000),
+			});
+			prismaMock.developer.findUnique
+				.mockResolvedValueOnce(
+					recordWithTokens({
+						githubAccessToken: encryptToken('gho_old_access'),
+						githubRefreshToken: oldRefreshCipher,
+						githubTokenExpiresAt: new Date(Date.now() - 1000),
+					}),
+				)
+				.mockResolvedValueOnce(rotated);
+			apiMock.refreshAccessToken.mockRejectedValue(
+				new GithubTokenRefreshError('bad_refresh_token'),
+			);
+
+			await expect(service.getValidAccessToken('user-1')).resolves.toBe(
+				'gho_rotated_access',
+			);
+			expect(prismaMock.developer.updateMany).not.toHaveBeenCalled();
+		});
+
+		it('uses a newer stored token when a conditional refresh write loses a race', async () => {
+			const oldRefreshCipher = encryptToken('ghr_old_refresh');
+			prismaMock.developer.findUnique
+				.mockResolvedValueOnce(
+					recordWithTokens({
+						githubRefreshToken: oldRefreshCipher,
+						githubTokenExpiresAt: new Date(Date.now() - 1000),
+					}),
+				)
+				.mockResolvedValueOnce(
+					recordWithTokens({
+						githubAccessToken: encryptToken('gho_winner_access'),
+						githubRefreshToken: encryptToken('ghr_winner_refresh'),
+						githubTokenExpiresAt: new Date(Date.now() + 3_600_000),
+					}),
+				);
+			apiMock.refreshAccessToken.mockResolvedValue({
+				accessToken: 'gho_loser_access',
+				refreshToken: 'ghr_loser_refresh',
+				expiresInSeconds: 28800,
+			});
+			prismaMock.developer.updateMany.mockResolvedValue({ count: 0 });
+
+			await expect(service.getValidAccessToken('user-1')).resolves.toBe(
+				'gho_winner_access',
+			);
+		});
+
+		it('uses a still-valid token within the margin when no refresh token is stored', async () => {
+			prismaMock.developer.findUnique.mockResolvedValue(
+				recordWithTokens({
+					githubRefreshToken: null,
+					githubTokenExpiresAt: new Date(Date.now() + 30_000),
+				}),
+			);
+
+			await expect(service.getValidAccessToken('user-1')).resolves.toBe(
+				'gho_access',
+			);
+			expect(prismaMock.developer.updateMany).not.toHaveBeenCalled();
+		});
+
+		it('clears an expired token without refresh token and requires reauthorization', async () => {
+			const oldAccessCipher = encryptToken('gho_old_access');
+			prismaMock.developer.findUnique.mockResolvedValue(
+				recordWithTokens({
+					githubAccessToken: oldAccessCipher,
+					githubRefreshToken: null,
+					githubTokenExpiresAt: new Date(Date.now() - 1000),
+				}),
+			);
+			prismaMock.developer.updateMany.mockResolvedValue({ count: 1 });
+
+			await expect(
+				service.getValidAccessToken('user-1'),
+			).rejects.toBeInstanceOf(GithubReauthorizationRequiredError);
+			expect(prismaMock.developer.updateMany).toHaveBeenCalledWith({
+				where: {
+					id: 'user-1',
+					githubAccessToken: oldAccessCipher,
+				},
+				data: {
+					githubAccessToken: null,
+					githubRefreshToken: null,
+					githubTokenExpiresAt: null,
+				},
+			});
+		});
+
+		it('coalesces concurrent refreshes for the same developer', async () => {
+			prismaMock.developer.findUnique.mockResolvedValue(
+				recordWithTokens({
+					githubTokenExpiresAt: new Date(Date.now() - 1000),
+				}),
+			);
+			apiMock.refreshAccessToken.mockResolvedValue({
+				accessToken: 'gho_new_access',
+				refreshToken: 'ghr_new_refresh',
+				expiresInSeconds: 28800,
+			});
+			prismaMock.developer.updateMany.mockResolvedValue({ count: 1 });
+
+			const results = await Promise.all([
+				service.getValidAccessToken('user-1'),
+				service.getValidAccessToken('user-1'),
+			]);
+
+			expect(results).toEqual(['gho_new_access', 'gho_new_access']);
+			expect(apiMock.refreshAccessToken).toHaveBeenCalledTimes(1);
+			expect(prismaMock.developer.updateMany).toHaveBeenCalledTimes(1);
+		});
+
+		it('withGithubAccessToken retries once with a refreshed token after a 401', async () => {
+			const oldRefreshCipher = encryptToken('ghr_refresh');
+			prismaMock.developer.findUnique.mockResolvedValue(
+				recordWithTokens({
+					githubAccessToken: encryptToken('gho_old_access'),
+					githubRefreshToken: oldRefreshCipher,
+					githubTokenExpiresAt: null,
+				}),
+			);
+			apiMock.refreshAccessToken.mockResolvedValue({
+				accessToken: 'gho_new_access',
+				refreshToken: 'ghr_new_refresh',
+				expiresInSeconds: 28800,
+			});
+			prismaMock.developer.updateMany.mockResolvedValue({ count: 1 });
+			const request = jest
+				.fn<Promise<string>, [string]>()
+				.mockRejectedValueOnce(
+					new GithubUnauthorizedError('GitHub user request failed'),
+				)
+				.mockResolvedValueOnce('profile');
+
+			const result = await service.withGithubAccessToken('user-1', request);
+
+			expect(result).toBe('profile');
+			expect(request.mock.calls.map(([token]) => token)).toEqual([
+				'gho_old_access',
+				'gho_new_access',
+			]);
+			expect(apiMock.refreshAccessToken).toHaveBeenCalledWith('ghr_refresh');
+		});
+
+		it('withGithubAccessToken clears the failing token when the retry is still 401', async () => {
+			prismaMock.developer.findUnique.mockResolvedValue(
+				recordWithTokens({
+					githubAccessToken: encryptToken('gho_old_access'),
+					githubTokenExpiresAt: null,
+				}),
+			);
+			apiMock.refreshAccessToken.mockResolvedValue({
+				accessToken: 'gho_new_access',
+				refreshToken: 'ghr_new_refresh',
+				expiresInSeconds: 28800,
+			});
+			prismaMock.developer.updateMany.mockResolvedValue({ count: 1 });
+			const request = jest
+				.fn<Promise<string>, [string]>()
+				.mockRejectedValue(
+					new GithubUnauthorizedError('GitHub user request failed'),
+				);
+
+			await expect(
+				service.withGithubAccessToken('user-1', request),
+			).rejects.toBeInstanceOf(GithubReauthorizationRequiredError);
+
+			const updates = prismaMock.developer.updateMany.mock.calls.map(
+				([args]) => args,
+			);
+			expect(updates).toHaveLength(2);
+			const newAccessCipher = String(updates[0].data.githubAccessToken);
+			expect(updates[1]).toEqual({
+				where: {
+					id: 'user-1',
+					githubAccessToken: newAccessCipher,
+				},
+				data: {
+					githubAccessToken: null,
+					githubRefreshToken: null,
+					githubTokenExpiresAt: null,
+				},
+			});
+		});
+
+		it('withGithubAccessToken clears tokens when a 401 has no refresh token', async () => {
+			const oldAccessCipher = encryptToken('gho_old_access');
+			prismaMock.developer.findUnique.mockResolvedValue(
+				recordWithTokens({
+					githubAccessToken: oldAccessCipher,
+					githubRefreshToken: null,
+					githubTokenExpiresAt: null,
+				}),
+			);
+			prismaMock.developer.updateMany.mockResolvedValue({ count: 1 });
+			const request = jest
+				.fn<Promise<string>, [string]>()
+				.mockRejectedValue(
+					new GithubUnauthorizedError('GitHub user request failed'),
+				);
+
+			await expect(
+				service.withGithubAccessToken('user-1', request),
+			).rejects.toBeInstanceOf(GithubReauthorizationRequiredError);
+			expect(prismaMock.developer.updateMany).toHaveBeenCalledWith({
+				where: {
+					id: 'user-1',
+					githubAccessToken: oldAccessCipher,
+				},
+				data: {
+					githubAccessToken: null,
+					githubRefreshToken: null,
+					githubTokenExpiresAt: null,
+				},
+			});
+			expect(apiMock.refreshAccessToken).not.toHaveBeenCalled();
+		});
+
+		it('withGithubAccessToken propagates non-401 errors without refreshing or clearing', async () => {
+			prismaMock.developer.findUnique.mockResolvedValue(
+				recordWithTokens({ githubTokenExpiresAt: null }),
+			);
+			const request = jest
+				.fn<Promise<string>, [string]>()
+				.mockRejectedValue(new Error('boom'));
+
+			await expect(
+				service.withGithubAccessToken('user-1', request),
+			).rejects.toThrow('boom');
+			expect(apiMock.refreshAccessToken).not.toHaveBeenCalled();
+			expect(prismaMock.developer.updateMany).not.toHaveBeenCalled();
+		});
+	});
+
 	describe('exchangeCode', () => {
 		it('returns an app token for a valid exchange code and consumes its nonce', async () => {
 			const code = stateService.createExchangeCode('user-1');
@@ -323,7 +698,7 @@ describe('GithubOAuthService', () => {
 	});
 
 	describe('handleCallback', () => {
-		it('redirects a linked login to the frontend with a one-time exchange code', async () => {
+		it('redirects a linked login to the frontend with a one-time exchange code and refreshed tokens', async () => {
 			const { state, nonce } = stateService.createState('login');
 			apiMock.exchangeCode.mockResolvedValue(tokenPayload);
 			apiMock.getUser.mockResolvedValue(githubUser);
@@ -333,7 +708,7 @@ describe('GithubOAuthService', () => {
 				systemRole: 'USER',
 				githubUsername: 'octocat',
 			});
-			prismaMock.developer.updateMany.mockResolvedValue({ count: 1 });
+			prismaMock.developer.update.mockResolvedValue({});
 
 			const result = await service.handleCallback({
 				code: 'code-123',
@@ -353,6 +728,19 @@ describe('GithubOAuthService', () => {
 			expect(stateService.verifyExchangeCode(exchangeCode)).toMatchObject({
 				userId: 'user-1',
 			});
+			expect(prismaMock.developer.update).toHaveBeenCalledTimes(1);
+			const update = prismaMock.developer.update.mock.calls[0][0];
+			expect(update.where).toEqual({ id: 'user-1' });
+			expect(update.data.githubUsername).toBe('octocat');
+			expect(typeof update.data.githubAccessToken).toBe('string');
+			expect(typeof update.data.githubRefreshToken).toBe('string');
+			expect(update.data.githubTokenExpiresAt).toBeInstanceOf(Date);
+			expect(decryptToken(String(update.data.githubAccessToken))).toBe(
+				'gho_access',
+			);
+			expect(decryptToken(String(update.data.githubRefreshToken))).toBe(
+				'ghr_refresh',
+			);
 			expect(prismaMock.developer.create).not.toHaveBeenCalled();
 		});
 
